@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import {
   Search,
   Library,
@@ -41,6 +41,10 @@ interface IndexStats {
   generatedAt?: string;
 }
 
+const props = defineProps<{
+  initialQuery?: string | null;
+}>();
+
 const emit = defineEmits<{
   (e: 'load-ghci', code: string, label?: string): void;
 }>();
@@ -55,6 +59,20 @@ const selectedCategory = ref<string>('all');
 const selectedCorePkg = ref<string>('all');
 const expandedLawIds = ref<Record<string, boolean>>({});
 const visibleLimit = ref(PAGE_LIMIT);
+
+watch(
+  () => props.initialQuery,
+  (query) => {
+    const trimmed = query?.trim();
+    if (!trimmed) return;
+    searchQuery.value = trimmed;
+    activeLens.value = 'all';
+    selectedCategory.value = 'all';
+    selectedCorePkg.value = 'all';
+    visibleLimit.value = PAGE_LIMIT;
+  },
+  { immediate: true },
+);
 
 // Live index fetch state (graceful silent fallback)
 const indexLoaded = ref(false);

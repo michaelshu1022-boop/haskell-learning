@@ -18,14 +18,28 @@ import {
   Terminal,
   Lightbulb,
   ExternalLink,
+  Sliders,
+  Sparkles,
+  StepForward,
+  Network,
+  Trophy,
+  ArrowUpRight,
 } from 'lucide-vue-next';
-import type { Chapter, CodeSnippet, ReaderTheme } from '../types/haskell';
+import type {
+  Chapter,
+  CodeSnippet,
+  ReaderTheme,
+  ReductionScenarioId,
+  TypeclassNodeId,
+} from '../types/haskell';
 import { getSignatureById } from '../data/hackageSignatures';
+import {
+  getChapterKnowledge,
+  REDUCTION_SCENARIO_META,
+  TYPECLASS_NODE_META,
+} from '../data/chapterKnowledge';
 import ManimEmbed from './ManimEmbed.vue';
-import LazyThunkAnatomy from './anatomy/LazyThunkAnatomy.vue';
-import FoldMachineAnatomy from './anatomy/FoldMachineAnatomy.vue';
-import MonadPipeAnatomy from './anatomy/MonadPipeAnatomy.vue';
-import ZipperCraneAnatomy from './anatomy/ZipperCraneAnatomy.vue';
+import ReductionStepper from './ReductionStepper.vue';
 
 const props = defineProps<{
   chapter: Chapter;
@@ -41,6 +55,9 @@ const emit = defineEmits<{
   (e: 'select-chapter', chapterId: number): void;
   (e: 'active-section', sectionId: string): void;
   (e: 'layout-change'): void;
+  (e: 'open-reduction', scenarioId: ReductionScenarioId): void;
+  (e: 'open-typeclass', nodeId: TypeclassNodeId): void;
+  (e: 'open-h99', problemId: string): void;
 }>();
 
 const articleRef = ref<HTMLElement | null>(null);
@@ -76,6 +93,18 @@ const relatedSignatures = computed(() =>
     .map((id) => getSignatureById(id))
     .filter((sig): sig is NonNullable<typeof sig> => Boolean(sig)),
 );
+
+const chapterKnowledge = computed(() => getChapterKnowledge(props.chapter.id));
+
+const formatH99Badge = (id: string) =>
+  /^\d+$/.test(id) ? `P${id.padStart(2, '0')}` : `P${id}`;
+
+const formatDifficultyLabel = (diff: '*' | '**' | '***' | null) => {
+  if (diff === '*') return '★ 入门';
+  if (diff === '**') return '★★ 中等';
+  if (diff === '***') return '★★★ 进阶';
+  return '综合';
+};
 
 const sectionAnchorId = (secId: string | undefined, idx: number) =>
   secId || `sec-${props.chapter.id}-${idx}`;
@@ -417,27 +446,13 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Optional Inline Anatomy Isometric Apparatus -->
-        <div v-if="sec.embedAnatomy" class="breakout-plate apparatus-embed-wrap">
-          <LazyThunkAnatomy
-            v-if="sec.embedAnatomy === 'lazy-thunk'"
-            :theme="readerTheme"
+        <!-- Optional Inline Equational Reduction Stepper -->
+        <div v-if="sec.embedReduction" class="breakout-plate reduction-embed-wrap">
+          <ReductionStepper
+            :scenario-id="sec.embedReduction"
+            :compact="true"
             @load-ghci="(code: string, label?: string) => emit('load-ghci', code, label)"
-          />
-          <FoldMachineAnatomy
-            v-else-if="sec.embedAnatomy === 'fold-machine'"
-            :theme="readerTheme"
-            @load-ghci="(code: string, label?: string) => emit('load-ghci', code, label)"
-          />
-          <MonadPipeAnatomy
-            v-else-if="sec.embedAnatomy === 'monad-pipe'"
-            :theme="readerTheme"
-            @load-ghci="(code: string, label?: string) => emit('load-ghci', code, label)"
-          />
-          <ZipperCraneAnatomy
-            v-else-if="sec.embedAnatomy === 'zipper-crane'"
-            :theme="readerTheme"
-            @load-ghci="(code: string, label?: string) => emit('load-ghci', code, label)"
+            @open-reduction-lab="(id: ReductionScenarioId) => emit('open-reduction', id)"
           />
         </div>
 
@@ -683,6 +698,186 @@ onUnmounted(() => {
         </div>
       </section>
 
+      <!-- V3 Knowledge Enrichment 1: GHC Language Extensions -->
+      <section
+        v-if="chapterKnowledge && chapterKnowledge.ghcExtensions.length > 0"
+        :id="`ch-${chapter.id}-extensions`"
+        :data-section-anchor="`ch-${chapter.id}-extensions`"
+        class="prose-col chapter-appendix reveal-block"
+      >
+        <div class="appendix-header">
+          <span class="section-index mono-num">GHC USER'S GUIDE · {{ chapterKnowledge.ghcExtensions.length }} EXTENSIONS</span>
+          <h2 class="section-heading">GHC 常用扩展速览</h2>
+        </div>
+
+        <div class="ext-grid">
+          <article
+            v-for="ext in chapterKnowledge.ghcExtensions"
+            :key="ext.name"
+            class="ext-card"
+          >
+            <div class="ext-head">
+              <div class="ext-title-row">
+                <Sliders :size="14" class="ext-icon" />
+                <h3 class="ext-name mono-num">{{ ext.name }}</h3>
+              </div>
+              <span class="ext-status mono-num">{{ ext.status }}</span>
+            </div>
+
+            <div class="ext-meta-row mono-num">
+              <code class="ext-pragma">{{ ext.pragma }}</code>
+              <span class="ext-since">自 {{ ext.since }}</span>
+            </div>
+
+            <p class="ext-summary">{{ ext.summary }}</p>
+
+            <pre class="ext-code"><code>{{ ext.example }}</code></pre>
+          </article>
+        </div>
+      </section>
+
+      <!-- V3 Knowledge Enrichment 2: HaskellWiki Deep Insights (Misunderstandings & Space Leaks) -->
+      <section
+        v-if="chapterKnowledge && chapterKnowledge.deepInsights.length > 0"
+        :id="`ch-${chapter.id}-insights`"
+        :data-section-anchor="`ch-${chapter.id}-insights`"
+        class="prose-col chapter-appendix reveal-block"
+      >
+        <div class="appendix-header">
+          <span class="section-index mono-num">HASKELLWIKI DEEP NOTES · 工程与语义深化</span>
+          <h2 class="section-heading">常见误区与性能陷阱（HaskellWiki 精选）</h2>
+        </div>
+
+        <div class="insight-stack">
+          <aside
+            v-for="(insight, idx) in chapterKnowledge.deepInsights"
+            :key="idx"
+            class="insight-card"
+            :class="{
+              'insight-card--leak': insight.tag === '空间泄漏',
+              'insight-card--mis': insight.tag === '常见误区',
+            }"
+          >
+            <div class="insight-head">
+              <span class="insight-tag mono-num">{{ insight.tag }}</span>
+              <span class="insight-source mono-num">{{ insight.source }}</span>
+            </div>
+
+            <h3 class="insight-title">
+              <Sparkles v-if="insight.tag === '工程实践'" :size="15" class="insight-title-icon" />
+              <AlertTriangle v-else :size="15" class="insight-title-icon" />
+              <span>{{ insight.title }}</span>
+            </h3>
+
+            <p class="insight-body">{{ insight.body }}</p>
+
+            <pre v-if="insight.code" class="insight-code"><code>{{ insight.code }}</code></pre>
+          </aside>
+        </div>
+      </section>
+
+      <!-- V3 Knowledge Enrichment 3: Related Interactive Labs (Reduction & Typeclass Graph) -->
+      <section
+        v-if="
+          chapterKnowledge &&
+          (chapterKnowledge.relatedReductionIds.length > 0 ||
+            chapterKnowledge.relatedTypeclassIds.length > 0)
+        "
+        class="prose-col chapter-appendix reveal-block"
+      >
+        <div class="appendix-header">
+          <span class="section-index mono-num">INTERACTIVE CROSS-LINKS · 交互式推演与图谱</span>
+          <h2 class="section-heading">关联交互实验（等式归约 & 类型类图谱）</h2>
+        </div>
+
+        <div class="crosslink-groups">
+          <div
+            v-if="chapterKnowledge.relatedReductionIds.length > 0"
+            class="crosslink-group"
+          >
+            <span class="crosslink-kicker mono-num">等式归约步进场景</span>
+            <div class="crosslink-pills">
+              <button
+                v-for="rid in chapterKnowledge.relatedReductionIds"
+                :key="rid"
+                type="button"
+                class="crosslink-pill crosslink-pill--reduction"
+                @click="emit('open-reduction', rid)"
+              >
+                <StepForward :size="14" class="pill-icon" />
+                <span class="pill-text">
+                  <strong>{{ REDUCTION_SCENARIO_META[rid].title }}</strong>
+                  <span class="pill-sub mono-num">{{ REDUCTION_SCENARIO_META[rid].subtitle }}</span>
+                </span>
+                <ArrowUpRight :size="13" class="pill-arrow" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-if="chapterKnowledge.relatedTypeclassIds.length > 0"
+            class="crosslink-group"
+          >
+            <span class="crosslink-kicker mono-num">类型类图谱节点（点击查看定律与实例）</span>
+            <div class="crosslink-pills">
+              <button
+                v-for="tid in chapterKnowledge.relatedTypeclassIds"
+                :key="tid"
+                type="button"
+                class="crosslink-pill crosslink-pill--typeclass"
+                @click="emit('open-typeclass', tid)"
+              >
+                <Network :size="13" class="pill-icon" />
+                <span class="pill-mono mono-num">{{ tid }}</span>
+                <span class="pill-desc">{{ TYPECLASS_NODE_META[tid] }}</span>
+                <ArrowUpRight :size="12" class="pill-arrow" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- V3 Knowledge Enrichment 4: Curated Related H-99 Problems -->
+      <section
+        v-if="chapterKnowledge && chapterKnowledge.relatedH99.length > 0"
+        :id="`ch-${chapter.id}-h99`"
+        :data-section-anchor="`ch-${chapter.id}-h99`"
+        class="prose-col chapter-appendix reveal-block"
+      >
+        <div class="appendix-header">
+          <span class="section-index mono-num">NINETY-NINE HASKELL PROBLEMS · {{ chapterKnowledge.relatedH99.length }} PROBLEMS</span>
+          <h2 class="section-heading">本章相关 H-99 练习</h2>
+        </div>
+
+        <div class="h99-card-grid">
+          <button
+            v-for="prob in chapterKnowledge.relatedH99"
+            :key="prob.id"
+            type="button"
+            class="h99-link-card"
+            @click="emit('open-h99', prob.id)"
+          >
+            <div class="h99-card-top">
+              <span class="h99-id-badge mono-num">{{ formatH99Badge(prob.id) }}</span>
+              <span class="h99-cat">{{ prob.categoryZh }}</span>
+              <span class="h99-diff mono-num">{{ formatDifficultyLabel(prob.difficulty) }}</span>
+            </div>
+
+            <div class="h99-title-row">
+              <Trophy :size="14" class="h99-trophy" />
+              <span class="h99-title">{{ prob.title }}</span>
+            </div>
+
+            <p class="h99-why">{{ prob.why }}</p>
+
+            <span class="h99-cta mono-num">
+              <span>进入 H-99 练习场作答</span>
+              <ArrowUpRight :size="12" />
+            </span>
+          </button>
+        </div>
+      </section>
+
       <!-- Chapter Footer: Related Hackage Chips, Mark Complete, Prev/Next Navigation -->
       <footer class="prose-col chapter-footer reveal-block">
         <div v-if="relatedSignatures.length > 0" class="footer-hackage">
@@ -751,18 +946,25 @@ onUnmounted(() => {
 <style scoped>
 .monograph-reader {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: clamp(2rem, 4.5vw, 3.6rem) clamp(1.1rem, 3.5vw, 2.5rem) 5.5rem;
 }
 
 .prose-col {
   width: 100%;
   max-width: var(--measure);
+  min-width: 0;
+  box-sizing: border-box;
   margin-inline: auto;
 }
 
 .breakout-plate {
   width: 100%;
   max-width: var(--breakout);
+  min-width: 0;
+  box-sizing: border-box;
   margin-inline: auto;
   margin-block: 1.85rem;
 }
@@ -771,6 +973,8 @@ onUnmounted(() => {
 .chapter-opener {
   width: 100%;
   max-width: var(--measure);
+  min-width: 0;
+  box-sizing: border-box;
   margin-inline: auto;
   padding-bottom: 2.2rem;
   border-bottom: 1px solid var(--border-subtle);
@@ -926,9 +1130,13 @@ onUnmounted(() => {
 .chapter-flow {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .reading-section {
+  min-width: 0;
+  max-width: 100%;
   padding-top: clamp(2.4rem, 4.5vw, 3.4rem);
   scroll-margin-top: calc(var(--header-height) + 18px);
 }
@@ -1637,6 +1845,412 @@ onUnmounted(() => {
   white-space: pre-wrap;
 }
 
+/* V3 Chapter Knowledge Enrichment Sections */
+.ext-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.95rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.ext-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 1.05rem 1.2rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.ext-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ext-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.ext-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.ext-name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ext-status {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ext-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.74rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ext-pragma {
+  padding: 0.16rem 0.46rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ext-since {
+  color: var(--ink-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ext-summary {
+  margin: 0;
+  font-size: 0.89rem;
+  line-height: 1.72;
+  color: var(--ink-secondary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ext-code,
+.insight-code {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0.15rem 0 0;
+  padding: 0.72rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: var(--ink-primary);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.insight-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.insight-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 1.05rem 1.2rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent);
+  background-color: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.insight-card--leak,
+.insight-card--mis {
+  border-left-color: var(--semantic-warn);
+}
+
+.insight-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.insight-tag {
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0.14rem 0.48rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
+}
+
+.insight-card--leak .insight-tag,
+.insight-card--mis .insight-tag {
+  background-color: var(--semantic-warn-soft, var(--bg-elevated));
+  color: var(--semantic-warn);
+}
+
+.insight-source {
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insight-title {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.42rem;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.5;
+  color: var(--ink-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insight-title-icon {
+  flex-shrink: 0;
+  color: var(--accent);
+  transform: translateY(2px);
+}
+
+.insight-card--leak .insight-title-icon,
+.insight-card--mis .insight-title-icon {
+  color: var(--semantic-warn);
+}
+
+.insight-body {
+  margin: 0;
+  font-size: 0.89rem;
+  line-height: 1.74;
+  color: var(--ink-secondary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.crosslink-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.crosslink-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.crosslink-kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.crosslink-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.crosslink-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.52rem 0.82rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.83rem;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.crosslink-pill:hover {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.crosslink-pill--reduction .pill-text {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pill-sub {
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+.pill-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pill-mono {
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pill-desc {
+  font-size: 0.79rem;
+  color: var(--ink-secondary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pill-arrow {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.crosslink-pill:hover .pill-arrow {
+  color: var(--accent);
+}
+
+.h99-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.h99-link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.95rem 1.05rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+.h99-link-card:hover {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.h99-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.42rem;
+  font-size: 0.72rem;
+}
+
+.h99-id-badge {
+  font-weight: 700;
+  padding: 0.12rem 0.42rem;
+  border-radius: 4px;
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+}
+
+.h99-cat {
+  color: var(--ink-muted);
+}
+
+.h99-diff {
+  margin-left: auto;
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.h99-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.38rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+  line-height: 1.45;
+  color: var(--ink-primary);
+}
+
+.h99-trophy {
+  color: var(--accent);
+  flex-shrink: 0;
+  transform: translateY(2px);
+}
+
+.h99-why {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  flex: 1;
+}
+
+.h99-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.2rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
 /* Chapter Footer */
 .chapter-footer {
   margin-top: 3.4rem;
@@ -1663,8 +2277,11 @@ onUnmounted(() => {
 
 .hackage-chip {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.42rem;
+  max-width: 100%;
+  min-width: 0;
   padding: 0.32rem 0.68rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -1730,6 +2347,9 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0.32rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 0.95rem 1.1rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
@@ -1767,8 +2387,9 @@ onUnmounted(() => {
 @media (max-width: 767px) {
   .contrast-grid,
   .pitfall-code-grid,
-  .chapter-pager {
-    grid-template-columns: 1fr;
+  .chapter-pager,
+  .h99-card-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .contrast-col--imperative {

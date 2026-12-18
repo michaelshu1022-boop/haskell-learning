@@ -23,6 +23,7 @@ export const ch05: Chapter = {
     '掌握惰性无限递归（如 `repeat\'`）与双列表同步递归（`zip\'`）以及短路递归（`elem\'`）的设计套路',
     '吃透声明式 QuickSort 的分治思想，能够手工推演其逐层归约步骤，并了解其在真实工程中的性能权衡',
   ],
+  relatedReduction: 'infinite-fibs',
   hackageRefs: ['prelude-map', 'prelude-filter', 'foldable-foldr'],
   sections: [
     {
@@ -128,6 +129,7 @@ sum' (x:xs) = x + sum' xs`,
         '双列表递归（如 `zip\'`）只需把两侧各自的空列表边界都写清楚，代码就会异常整洁。',
         '`elem\'` 在命中目标时立刻短路返回 `True`，无需遍历余下元素。',
       ],
+      embedReduction: 'infinite-fibs',
       code: {
         id: 'ch05-repeat-zip-elem',
         title: '无限流 repeat\'、双列表 zip\' 与短路 elem\'',

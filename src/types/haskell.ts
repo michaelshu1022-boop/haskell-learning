@@ -4,18 +4,42 @@ export type LearningStage =
   | 'abstractions'
   | 'monads-structures';
 
-export type AnatomyId =
-  | 'lazy-thunk'
-  | 'fold-machine'
-  | 'monad-pipe'
-  | 'zipper-crane';
+export type ReductionScenarioId =
+  | 'lazy-sharing'
+  | 'fold-comparison'
+  | 'monad-desugar'
+  | 'adt-zipper'
+  | 'currying-compose'
+  | 'infinite-fibs';
+
+export type TypeclassNodeId =
+  | 'Eq'
+  | 'Ord'
+  | 'Semigroup'
+  | 'Monoid'
+  | 'Functor'
+  | 'Applicative'
+  | 'Alternative'
+  | 'Monad'
+  | 'MonadFail'
+  | 'Foldable'
+  | 'Traversable'
+  | 'Bifunctor'
+  | 'Category'
+  | 'Arrow';
 
 export type AnimationId =
   | 'fold-reduction'
   | 'functor-applicative-monad'
   | 'zipper-navigation';
 
-export type AppMode = 'reader' | 'apparatus' | 'sandbox' | 'hackage';
+export type AppMode =
+  | 'reader'
+  | 'reduction'
+  | 'typeclass'
+  | 'h99'
+  | 'sandbox'
+  | 'hackage';
 
 export type ReaderTheme = 'paper' | 'ink';
 
@@ -100,7 +124,7 @@ export interface ChapterSection {
   pitfall?: PitfallCallout;
   code?: CodeSnippet;
   extraCodes?: CodeSnippet[];
-  embedAnatomy?: AnatomyId;
+  embedReduction?: ReductionScenarioId;
   embedAnimation?: AnimationId;
 }
 
@@ -121,7 +145,7 @@ export interface Chapter {
     source?: string;
   };
   learningGoals: string[];
-  relatedAnatomy?: AnatomyId;
+  relatedReduction?: ReductionScenarioId;
   relatedAnimation?: AnimationId;
   relatedLab?: 'fold' | 'monad' | 'micro';
   hackageRefs: string[]; // ids into hackageSignatures
@@ -142,4 +166,60 @@ export interface AnimationAsset {
   concepts: string[];
   rendered: boolean;
   fallbackReason?: string;
+}
+
+export type H99Category =
+  | 'Lists'
+  | 'Arithmetic'
+  | 'Logic & Codes'
+  | 'Binary Trees'
+  | 'Multiway Trees'
+  | 'Graphs'
+  | 'Miscellaneous';
+
+export interface H99Solution {
+  variant: number;
+  note: string;
+  code: string;
+}
+
+export interface H99Hints {
+  approach: string;
+  signature: string;
+  keywords: string[];
+}
+
+export interface H99Problem {
+  id: string;
+  numberSort: number;
+  title: string;
+  zhSummary: string;
+  category: H99Category;
+  categoryZh: string;
+  group: string;
+  groupUrl: string;
+  difficulty: '*' | '**' | '***' | null;
+  difficultyLevel: number | null;
+  description: string;
+  definitions: string[];
+  examplesHaskell: string[];
+  examplesOther: { lang: string; text: string }[];
+  solutionExpected: boolean;
+  noSolutionNote: string | null;
+  specialKind: 'standard' | 'discussion' | 'io-random';
+  solutionsUrl: string;
+  solutionCount: number;
+  solutions: H99Solution[];
+  signatures: string[];
+  hints: H99Hints;
+  relatedChapters: number[];
+  relatedReductionId?: ReductionScenarioId;
+}
+
+export interface H99Dataset {
+  source: string;
+  attribution: string;
+  problemCount: number;
+  categories: { id: H99Category; labelZh: string; count: number }[];
+  problems: H99Problem[];
 }

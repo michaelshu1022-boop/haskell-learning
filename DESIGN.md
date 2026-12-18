@@ -1,11 +1,11 @@
-# Design System: λ Haskell 交互式学习专著 (V2 Editorial Interactive Textbook)
+# Design System: λ Haskell 交互式学习专著 (V3 Editorial Interactive Textbook)
 
 ## 1. Visual Theme & Atmosphere
-An **Immersive Editorial Interactive Textbook & Explorable Explanation** inspired by *Distill.pub*, Bartosz Ciechanowski's mechanical essays, *Butterick's Practical Typography*, and finely typeset academic monographs.
+An **Immersive Editorial Interactive Textbook & Explorable Mathematical Lab** inspired by *Distill.pub*, Well-Typed's `visualize-cbn` equational reduction pedagogy, *Butterick's Practical Typography*, and finely typeset academic monographs.
 
 - **Density:** *Gallery-Airy Editorial* (3.5 / 10) — Generous reading margins, unhurried vertical rhythm, zero administrative clutter or KPI boxes.
-- **Variance:** *Offset Asymmetric* (7 / 10) — Scholarly left-anchored asymmetric chapter openers, `72ch` prose column paired with `940px` breakout plates for isometric apparatuses, code comparisons, and Manim cinema plates.
-- **Motion:** *Restrained Tactile Choreography* (5 / 10) — Calm GSAP ScrollTrigger reading reveals, whisper-thin 2px scroll-linked chapter progress rule, crisp mechanical feedback inside interactive apparatuses, and complete `prefers-reduced-motion` fidelity.
+- **Variance:** *Offset Asymmetric* (7 / 10) — Scholarly left-anchored asymmetric chapter openers, `72ch` prose column paired with `940px` breakout plates for Equational Reduction steppers, code comparisons, and Manim cinema plates.
+- **Motion:** *Restrained Tactile Choreography* (5 / 10) — Calm GSAP ScrollTrigger reading reveals, whisper-thin 2px scroll-linked chapter progress rule, crisp redex transitions inside the Equational Reduction Stepper, and complete `prefers-reduced-motion` fidelity.
 - **Dual Reading Mood:** Seamlessly toggle between **Warm Paper (`paper`)** — archival cotton stock with charcoal ink for daytime deep study — and **Deep Ink (`ink`)** — low-glare obsidian manuscript paper with soft ivory ink for night reading.
 
 ---
@@ -53,10 +53,11 @@ An **Immersive Editorial Interactive Textbook & Explorable Explanation** inspire
 ---
 
 ## 4. Component Stylings
-- **Editorial Masthead (`AppHeader`):** Whisper-quiet `52px` sticky chrome with hairline bottom rule and translucent backdrop (`backdrop-filter: blur(10px)`). Left: minimalist bookmark sidebar toggle + `λ` colophon wordmark. Center: 4 clean hairline-underline mode tabs (`精读` / `机械装置` / `GHCi 沙盒` / `Hackage 速查`). Right: Paper/Ink toggle + discreet `GHCi` drawer toggle. Bottom edge: ultra-thin `2px` scroll-driven chapter reading progress bar in the primary accent. Zero KPI pills or stat badges.
+- **Editorial Masthead (`AppHeader`):** Whisper-quiet `52px` sticky chrome with hairline bottom rule and translucent backdrop (`backdrop-filter: blur(10px)`). Left: minimalist bookmark sidebar toggle + `λ` colophon wordmark. Center: 6 clean hairline-underline mode tabs (`精读` / `归约步进` / `类型类图谱` / `H-99 练习场` / `GHCi 沙盒` / `Hackage 速查`). Right: Paper/Ink toggle + discreet `GHCi` drawer toggle. Bottom edge: ultra-thin `2px` scroll-driven chapter reading progress bar in the primary accent. Zero KPI pills or stat badges.
 - **Bookmark Directory (`ChapterSidebar`):** Minimal collapsible left folio (`276px` desktop, overlay drawer on mobile) organizing all 14 LYAH chapters across 4 stages, with tiny `6px` completion dots and expandable in-chapter section anchor links for the active chapter.
 - **Chapter Opener (Asymmetric Scholarly Header):** Left-aligned editorial header with monospace part numeral + original English LYAH title, serif Chinese display title, optional italicized epigraph with thin left rule, understated metadata line (stage, difficulty, reading minutes), and a quiet expandable learning-goals strip. Zero centered marketing hero or bouncing scroll cues.
-- **Breakout Plates (`--breakout: 940px`):** Inline Anatomy isometric apparatuses, Manim motion cinema plates, and Imperative-vs-Haskell 2-column contrast plates expand smoothly beyond the `72ch` prose column while staying centered in the reading canvas.
+- **Breakout Plates (`--breakout: 940px`):** Inline Equational Reduction steppers (`ReductionStepper`), Manim motion cinema plates (`ManimEmbed`), and Imperative-vs-Haskell 2-column contrast plates expand smoothly beyond the `72ch` prose column while staying centered in the reading canvas.
+- **V3 Knowledge Enrichment Appendices:** Every chapter concludes with GHC User's Guide extension cards (`GHC 常用扩展速览`), HaskellWiki deep notes (`常见误区与性能陷阱`), interactive cross-links into Reduction scenarios & Typeclass Graph nodes, and curated H-99 problem cards (`本章相关 H-99 练习`).
 - **Buttons:** Tactile flat construction with `1px` downward press (`translateY(1px)` on `:active`), zero outer neon glows. Solid accent fill reserved for primary actions (`在 GHCi 运行`); hairline outline or subtle ghost buttons for secondary actions (`:t 类型检查`, `复制`, `展开提示`). Minimum `44px` tap target on mobile.
 - **Pitfall Callouts:** Flat archival note anchored by a `3px` Terracotta left border (`border-left: 3px solid var(--semantic-warn)`), optional side-by-side wrong vs. right code contrast.
 - **Interactive Quizzes & Exercises:** Bordered folio blocks with hairline dividers, instant inline right/wrong feedback, progressive hint disclosure, and one-click verification inside GHCi.
@@ -67,7 +68,7 @@ An **Immersive Editorial Interactive Textbook & Explorable Explanation** inspire
 - **Reading-First Single Spine:** The main viewport defaults immediately to **精读 (Chapter Reader)** so learners begin reading and experimenting without navigating through marketing decks or dashboard tiles.
 - **Dual Measure Rhythm:**
   - Prose spine: `max-width: min(72ch, 100%)` centered within the reading pane.
-  - Breakout plates: `max-width: min(940px, 100%)` for code comparisons, Anatomy SVG machines, and Manim 16:9 cinema frames.
+  - Breakout plates: `max-width: min(940px, 100%)` for code comparisons, Equational Reduction steppers, and Manim 16:9 cinema frames.
 - **CSS Grid over Flexbox Hacks:** All 2-column code comparisons, chapter footers, and Hackage rows use clean CSS Grid with automatic single-column collapse below `768px`.
 - **Full-Viewport Safety:** Full-height workspaces (GHCi Sandbox, mobile drawers) use `100dvh` rather than `100vh`.
 - **Zero Horizontal Overflow:** Code blocks scroll internally (`overflow-x: auto`); page root enforces `overflow-x: clip`.

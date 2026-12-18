@@ -24,7 +24,7 @@ export const ch06: Chapter = {
     '理解 foldl 引发 Thunk 空间泄漏的根源，养成在数值严格累加场景使用 foldl\' 的工程习惯',
     '熟练运用函数应用运算符 ($) 与函数组合运算符 (.) 消除冗余括号并构建 Point-free 风格管道',
   ],
-  relatedAnatomy: 'fold-machine',
+  relatedReduction: 'fold-comparison',
   relatedAnimation: 'fold-reduction',
   relatedLab: 'fold',
   hackageRefs: [
@@ -217,7 +217,7 @@ divideByTen  = (/10)`,
         '用折叠构造新列表时优先用 foldr + (:)，避免 foldl + (++) 造成 O(n^2) 退化',
         'foldl1 / foldr1 省去初始值，但遇到空列表 [] 会崩溃',
       ],
-      embedAnatomy: 'fold-machine',
+      embedReduction: 'fold-comparison',
       code: {
         id: 'ch6-fold-compare',
         title: '左折叠 vs 右折叠与无限列表短路',
@@ -262,7 +262,6 @@ foldl' (+) 0 [1, 2, 3, 4]
         rightCode: 'length (takeWhile (<1000) (scanl1 (+) (map sqrt [1..]))) + 1  -- 瞬间返回 131',
       },
       embedAnimation: 'fold-reduction',
-      embedAnatomy: 'lazy-thunk',
       code: {
         id: 'ch6-foldl-strict-and-scan',
         title: '严格 foldl\' 与 scanl 无限前缀和',
@@ -282,6 +281,7 @@ foldl' (+) 0 [1, 2, 3, 4]
         '与 ($) 珠联璧合的是数学课上早已熟悉的函数组合运算符 (.) :: (b -> c) -> (a -> b) -> a -> c，定义为 (f . g) x = f (g x)。当你只需要把几个一元函数首尾相接、构造出一个全新函数时，(.) 能让你彻底省去中间形参变量——这种不显式写出输入参数的编程风格被称为 Point-free（无点风格，这里的 Point 指代数学上的参数点，而非点号本身）。',
         '例如，将 fn x = ceiling (negate (tan (cos (max 50 x)))) 改写为 fn = ceiling . negate . tan . cos . max 50，不仅消灭了所有括号与重复提及的 x，而且把整个计算流程清晰地读作一条自右向左的变换管道。在多参数场景下，也可以配合 ($) 与 (.) 写出极具可读性的表达式，例如计算所有小于 10000 的奇数平方和：sum . takeWhile (<10000) . filter odd . map (^2) $ [1..]。',
       ],
+      embedReduction: 'currying-compose',
       derivation: {
         title: '用 (.) 与 ($) 将嵌套调用重构为 Point-free 管道',
         steps: [

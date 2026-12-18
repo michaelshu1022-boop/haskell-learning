@@ -203,6 +203,7 @@ button {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   color: var(--ink-primary);
+  overflow-wrap: anywhere;
 }
 
 /* Dark Ink Code Surface */

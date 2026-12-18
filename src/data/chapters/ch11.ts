@@ -24,7 +24,7 @@ export const ch11: Chapter = {
     '精确区分 type（别名）、newtype（零运行时开销、单构造子单字段、惰性匹配）与 data（完整代数类型）',
     '掌握现代 base（GHC 8.4+）中 Semigroup (<>) 作为 Monoid 超类的规则，熟练运用 Sum/Product/Any/All/Ordering/First/Last 与 Foldable.foldMap 折叠自定义树',
   ],
-  relatedAnatomy: 'monad-pipe',
+  relatedReduction: 'monad-desugar',
   relatedLab: 'monad',
   hackageRefs: [
     'typeclass-functor',
@@ -133,7 +133,7 @@ in (v, badFmap id v)`,
         '不同类型对 (<*>) 的语义诠释各有千秋：在 Maybe 中，只要任一参数为 Nothing 就立刻短路返回 Nothing；在列表 [] 中，(<*>) 代表非确定性组合，会计算函数列表与参数列表的笛卡尔积 [f x | f <- fs, x <- xs]；在函数 ((->) r) 中，(f <*> g) r = f r (g r)，会把同一份输入 r 同时分发给两条支路再汇总！而如果你希望两个列表按位置“拉链式”逐一配对（zipWith），则可以改用 Control.Applicative.ZipList 包装器，其 pure x = ZipList (repeat x) 借助无限流保证与任意长度列表对齐。',
         '最后，利用 Applicative 还能写出极具实用价值的 sequenceA :: Applicative f => [f a] -> f [a]，它能把“一组带上下文的值”翻转为“上下文里的一组值”——例如把 [Just 3, Just 2, Just 1] 收集为 Just [3,2,1]，或把 [(+3), (+2), (+1)] 翻转为接收一个数同时返回三个结果列表的函数！',
       ],
-      embedAnatomy: 'monad-pipe',
+      embedReduction: 'monad-desugar',
       imperativeContrast: {
         title: '表单多字段独立校验：手写空值判断 vs Applicative 提升',
         imperativeLabel: '命令式空值防御',

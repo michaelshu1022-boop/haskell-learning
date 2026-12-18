@@ -23,7 +23,7 @@ export const ch14: Chapter = {
     '掌握 List Zipper ([a], [a]) 双向 O(1) 移动与局部编辑原理，理解纯函数式文本编辑器光标模型',
     '能够将 Zipper 推广至任意多叉树结构（如简易文件系统 FSItem），并结合 Maybe Monad 与 (>>=) 实现安全防越界导航',
   ],
-  relatedAnatomy: 'zipper-crane',
+  relatedReduction: 'adt-zipper',
   relatedAnimation: 'zipper-navigation',
   relatedLab: 'micro',
   hackageRefs: ['maybe-combinators', 'typeclass-monad', 'prelude-compose'],
@@ -82,14 +82,14 @@ let newFocus = (freeTree, []) -: goLeft -: goRight -: modify (const 'P') -: goUp
     {
       id: 'ch14-tree-zipper',
       heading: '二叉树 Zipper 完整实现：Breadcrumbs、局部修改与 (-:) 管道',
-      lead: '仅仅几十行纯代数数据类型与模式匹配，就能打造出一部运转精密的树形焦点吊臂。',
+      lead: '仅仅几十行纯代数数据类型与模式匹配，就能打造出精准可逆的纯函数式树形焦点模型。',
       content: [
         '如果面包屑只记录方向（data Direction = L | R），你会发现你可以一路往下走，却永远回不去了——因为丢掉了刚才经过的父节点值和另一侧兄弟子树！因此，真正可逆的面包屑必须定义为：data Crumb a = LeftCrumb a (Tree a) | RightCrumb a (Tree a)，再定义 type Breadcrumbs a = [Crumb a] 与 type Zipper a = (Tree a, Breadcrumbs a)。',
         '请仔细核对两个构造子的对称设计：当你对 (Node x l r, bs) 执行 goLeft 时，你走进了左子树 l，留下的是父值 x 和未走的右子树 r，所以压入 LeftCrumb x r，新状态为 (l, LeftCrumb x r : bs)；反之，执行 goRight 时，你走进了右子树 r，留下父值 x 和未走的左子树 l，压入 RightCrumb x l，新状态为 (r, RightCrumb x l : bs)。',
         '回退函数 goUp 则是完美的逆运算：若栈顶是 LeftCrumb x r，说明当前焦点 t 原本是 x 的左孩子，直接拼回 (Node x t r, bs)；若栈顶是 RightCrumb x l，说明当前焦点 t 原本是 x 的右孩子，拼回 (Node x l t, bs)！一路循环 goUp 直到面包屑为空 [] 的函数 topMost，则负责把拉链彻底拉合，还原整棵更新后的二叉树。',
         '在此之上，局部编辑只需两行：modify :: (a -> a) -> Zipper a -> Zipper a 直接把函数作用到焦点节点的值上；attach :: Tree a -> Zipper a -> Zipper a 可以用一棵全新的子树直接替换当前焦点（例如往空叶节点挂载新枝条）。最后，定义一个左结合的管道算子 x -: f = f x，原本由内向外套括号的 goUp (modify (const \'P\') (goRight (goLeft (tree, [])))) 就变成了顺滑的从左向右流式操作：(tree, []) -: goLeft -: goRight -: modify (const \'P\') -: topMost！',
       ],
-      embedAnatomy: 'zipper-crane',
+      embedReduction: 'adt-zipper',
       derivation: {
         title: '核心操作签名的数学对称性',
         steps: [
@@ -118,7 +118,7 @@ let newFocus = (freeTree, []) -: goLeft -: goRight -: modify (const 'P') -: goUp
       keyPoints: [
         '记住反直觉的关键点：LeftCrumb 保存的是“未进入的右子树”，RightCrumb 保存的是“未进入的左子树”',
         '(-:) 定义为 x -: f = f x（在现代 Data.Function 中标准库已内置为 (&) 运算符！）',
-        '结合上方「Zipper 焦距吊臂与面包屑料斗」等距机械装置，亲手点击 goLeft / goRight / modify / goUp 感受焦点与料斗栈的实时同步',
+        '结合上方「ADT 与 Zipper 等式归约步进器」，单步观察 goLeft / goRight / modify / goUp 如何通过面包屑栈实现 O(1) 结构共享更新',
       ],
       pitfall: {
         title: '经典笔误：在 goUp 还原 RightCrumb 时把左右子树拼反',

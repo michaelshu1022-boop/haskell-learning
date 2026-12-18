@@ -7,7 +7,9 @@ import {
   Moon,
   Terminal,
   BookOpen,
-  Cog,
+  StepForward,
+  Network,
+  Trophy,
   Library,
 } from 'lucide-vue-next';
 import type { AppMode, ReaderTheme } from '../types/haskell';
@@ -28,9 +30,13 @@ const emit = defineEmits<{
   (e: 'toggle-ghci'): void;
 }>();
 
-const MODE_TABS: { id: AppMode; label: string; shortLabel: string; icon: 'book' | 'cog' | 'terminal' | 'library' }[] = [
+type ModeIcon = 'book' | 'reduction' | 'typeclass' | 'h99' | 'terminal' | 'library';
+
+const MODE_TABS: { id: AppMode; label: string; shortLabel: string; icon: ModeIcon }[] = [
   { id: 'reader', label: '精读', shortLabel: '精读', icon: 'book' },
-  { id: 'apparatus', label: '机械装置', shortLabel: '装置', icon: 'cog' },
+  { id: 'reduction', label: '归约步进', shortLabel: '归约', icon: 'reduction' },
+  { id: 'typeclass', label: '类型类图谱', shortLabel: '类型类', icon: 'typeclass' },
+  { id: 'h99', label: 'H-99 练习场', shortLabel: 'H-99', icon: 'h99' },
   { id: 'sandbox', label: 'GHCi 沙盒', shortLabel: 'GHCi', icon: 'terminal' },
   { id: 'hackage', label: 'Hackage 速查', shortLabel: 'Hackage', icon: 'library' },
 ];
@@ -78,7 +84,7 @@ const clampedProgress = computed(() =>
         </span>
       </div>
 
-      <!-- Center: 4 Hairline-Underline Mode Tabs -->
+      <!-- Center: 6 Hairline-Underline Mode Tabs -->
       <nav class="mode-nav" aria-label="视图模式切换">
         <button
           v-for="tab in MODE_TABS"
@@ -90,7 +96,9 @@ const clampedProgress = computed(() =>
           @click="emit('update:activeMode', tab.id)"
         >
           <BookOpen v-if="tab.icon === 'book'" :size="14" :stroke-width="1.7" class="tab-icon" />
-          <Cog v-else-if="tab.icon === 'cog'" :size="14" :stroke-width="1.7" class="tab-icon" />
+          <StepForward v-else-if="tab.icon === 'reduction'" :size="14" :stroke-width="1.7" class="tab-icon" />
+          <Network v-else-if="tab.icon === 'typeclass'" :size="14" :stroke-width="1.7" class="tab-icon" />
+          <Trophy v-else-if="tab.icon === 'h99'" :size="14" :stroke-width="1.7" class="tab-icon" />
           <Terminal v-else-if="tab.icon === 'terminal'" :size="14" :stroke-width="1.7" class="tab-icon" />
           <Library v-else :size="14" :stroke-width="1.7" class="tab-icon" />
           <span class="tab-label-full">{{ tab.label }}</span>
@@ -122,7 +130,7 @@ const clampedProgress = computed(() =>
           @click="emit('toggle-ghci')"
         >
           <Terminal :size="14" :stroke-width="1.75" />
-          <span class="mono-num">GHCi</span>
+          <span class="ghci-label mono-num">GHCi</span>
         </button>
       </div>
     </div>
@@ -245,29 +253,31 @@ const clampedProgress = computed(() =>
   display: inline-flex;
   align-items: stretch;
   height: var(--header-height);
-  gap: 0.25rem;
+  gap: 0.12rem;
+  min-width: 0;
 }
 
 .mode-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.38rem;
-  padding: 0 0.78rem;
+  gap: 0.34rem;
+  padding: 0 0.66rem;
   border: none;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 0.84rem;
+  font-size: 0.83rem;
   font-weight: 500;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: color 0.15s var(--ease-out-quart);
 }
 
 .mode-tab::after {
   content: '';
   position: absolute;
-  left: 0.65rem;
-  right: 0.65rem;
+  left: 0.5rem;
+  right: 0.5rem;
   bottom: 0;
   height: 2px;
   background-color: var(--accent);
@@ -368,39 +378,57 @@ const clampedProgress = computed(() =>
   will-change: transform;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1320px) {
   .masthead-chapter-crumb {
     display: none;
   }
 }
 
-@media (max-width: 767px) {
-  .masthead-inner {
-    grid-template-columns: auto 1fr auto;
-    gap: 0.35rem;
-    padding-inline: 0.5rem;
-  }
-
-  .colophon-title,
-  .theme-label,
+@media (max-width: 1080px) {
   .tab-icon {
     display: none;
   }
 
+  .mode-tab {
+    padding: 0 0.52rem;
+    font-size: 0.81rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .masthead-inner {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.3rem;
+    padding-inline: 0.45rem;
+  }
+
+  .colophon-title,
+  .theme-label,
+  .tab-icon,
+  .ghci-label {
+    display: none;
+  }
+
   .mode-nav {
-    justify-content: center;
-    gap: 0.1rem;
+    justify-content: flex-start;
+    gap: 0.06rem;
     overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .mode-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .mode-tab {
-    padding: 0 0.5rem;
-    font-size: 0.8rem;
+    padding: 0 0.46rem;
+    font-size: 0.78rem;
   }
 
   .mode-tab::after {
-    left: 0.35rem;
-    right: 0.35rem;
+    left: 0.3rem;
+    right: 0.3rem;
   }
 
   .tab-label-full {
@@ -413,8 +441,8 @@ const clampedProgress = computed(() =>
 
   .theme-toggle,
   .ghci-trigger {
-    min-height: 36px;
-    padding: 0 0.5rem;
+    min-height: 34px;
+    padding: 0 0.48rem;
   }
 }
 </style>

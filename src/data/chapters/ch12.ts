@@ -25,7 +25,7 @@ export const ch12: Chapter = {
     '熟练使用 List Monad 与 guard 解决非确定性搜索问题（包括经典国际象棋骑士三步可达问题）',
     '理解并验证 Monad 三定律（左单位元、右单位元、结合律）及其在重构与范畴论中的意义',
   ],
-  relatedAnatomy: 'monad-pipe',
+  relatedReduction: 'monad-desugar',
   relatedAnimation: 'functor-applicative-monad',
   relatedLab: 'monad',
   hackageRefs: [
@@ -127,7 +127,7 @@ in (nested, flattened, chainOk, chainFail)`,
         '现在问题来了：如果连续发生五次落鸟事件，而且中间还可能踩到一块无论如何都会让他滑倒的香蕉皮 banana :: Pole -> Maybe Pole（banana _ = Nothing），在没有 Monad 之前，你必须在每一步之后写繁琐的 case ... of Nothing -> Nothing; Just pole -> ...。',
         '但有了 Maybe 的 (>>=) 实例（Nothing >>= _ = Nothing; Just x >>= f = f x），整段惊心动魄的杂技表演瞬间浓缩为一条优雅的左向右流水线：return (0,0) >>= landLeft 1 >>= landRight 4 >>= landLeft (-1) >>= landRight (-2)！更关键的是，哪怕最终算总账左右只差 1 只鸟，只要中途第二步（(1, 4) 时差值为 3 仍安全，但若是 (0, 4) 差值为 4）曾经失衡过哪怕一瞬间，Nothing 就会像触发泄压阀一样把后续所有操作全部短路，绝不会让摔下钢索的 Pierre 奇迹般“复活”！',
       ],
-      embedAnatomy: 'monad-pipe',
+      embedReduction: 'monad-desugar',
       imperativeContrast: {
         title: '多步可失败操作：层层空指针防御 vs Maybe (>>=) 流水线',
         imperativeLabel: '命令式提前判空样板',
@@ -149,7 +149,7 @@ return (0, 0)
 -- 或直接用 (>>) 丢弃前值并强行注入失败：
 return (0, 0) >>= landLeft 1 >> Nothing >>= landRight 1`,
         insight:
-          '对比右侧的「语境装配线」等距装置：每一次 (>>=) 都像一道带旁路泄压阀的卡扣——只要上游送来的是 Just，就拆盒送进下一站；一旦上游送来 Nothing，立刻走旁路直达终点，彻底省去重复判空。',
+          '对照上方的「等式归约步进器」：每一次 (>>=) 都像一道带短路的代数化简规则——只要上游送来的是 Just，就解包送进下一步函数；一旦上游送来 Nothing，立刻短路直达终点，彻底省去重复判空。',
       },
       derivation: {
         title: '轨迹追踪：为什么中途失衡后即便最后总数平衡仍是 Nothing？',

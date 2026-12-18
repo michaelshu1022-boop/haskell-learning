@@ -13,3 +13,5 @@ FIX_P0_BRIEF.md
 
 # Hackage full data dump (large files, do not commit)
 data/hackage/
+data/knowledge/
+PEDAGOGY_V3_BRIEF.md

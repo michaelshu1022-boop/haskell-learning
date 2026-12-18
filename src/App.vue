@@ -2,11 +2,20 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { chapters, learningStages } from './data/chapters';
 import { useGsap } from './composables/useGsap';
-import type { AppMode, Chapter, LearningStage, ReaderTheme } from './types/haskell';
+import type {
+  AppMode,
+  Chapter,
+  LearningStage,
+  ReaderTheme,
+  ReductionScenarioId,
+  TypeclassNodeId,
+} from './types/haskell';
 import AppHeader from './components/AppHeader.vue';
 import ChapterSidebar from './components/ChapterSidebar.vue';
 import ChapterReader from './components/ChapterReader.vue';
-import ApparatusGallery from './components/ApparatusGallery.vue';
+import ReductionLabView from './components/ReductionLabView.vue';
+import TypeclassGraph from './components/TypeclassGraph.vue';
+import H99Arena from './components/H99Arena.vue';
 import HackageExplorer from './components/HackageExplorer.vue';
 import GhciWorkbench, { type IncomingGhciCode } from './components/GhciWorkbench.vue';
 
@@ -65,7 +74,7 @@ const readStoredSidebar = (): boolean => {
   }
 };
 
-// Core 4-mode Editorial Textbook State (defaults straight to immersive 'reader')
+// Core 6-mode V3 Editorial Textbook State (defaults straight to immersive 'reader')
 const activeMode = ref<AppMode>('reader');
 const activeChapterId = ref<number>(readStoredNumber(STORAGE_KEYS.chapterId, chapters[0]?.id ?? 1));
 const activeSectionId = ref<string>('');
@@ -73,6 +82,12 @@ const completedIds = ref<number[]>(readStoredCompleted());
 const readerTheme = ref<ReaderTheme>(readStoredTheme());
 const sidebarOpen = ref<boolean>(readStoredSidebar());
 const readingProgress = ref<number>(0);
+
+// V3 Cross-Navigation Deep-Link Targets
+const targetReductionId = ref<ReductionScenarioId | null>(null);
+const targetTypeclassNode = ref<TypeclassNodeId | null>(null);
+const targetH99ProblemId = ref<string | null>(null);
+const targetHackageQuery = ref<string | null>(null);
 
 // GHCi Workbench Drawer + Incoming Code Dispatch
 const ghciOpen = ref<boolean>(false);
@@ -339,6 +354,38 @@ const handleLoadGhci = (code: string, label?: string) => {
     ghciOpen.value = true;
   }
 };
+
+const handleOpenReduction = async (scenarioId: ReductionScenarioId) => {
+  targetReductionId.value = scenarioId;
+  activeMode.value = 'reduction';
+  await nextTick();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  scheduleScrollRefresh(true);
+};
+
+const handleOpenTypeclass = async (nodeId: TypeclassNodeId) => {
+  targetTypeclassNode.value = nodeId;
+  activeMode.value = 'typeclass';
+  await nextTick();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  scheduleScrollRefresh(true);
+};
+
+const handleOpenH99 = async (problemId?: string) => {
+  targetH99ProblemId.value = problemId ?? null;
+  activeMode.value = 'h99';
+  await nextTick();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  scheduleScrollRefresh(true);
+};
+
+const handleSearchHackage = async (query: string) => {
+  targetHackageQuery.value = query;
+  activeMode.value = 'hackage';
+  await nextTick();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  scheduleScrollRefresh(true);
+};
 </script>
 
 <template>
@@ -385,20 +432,44 @@ const handleLoadGhci = (code: string, label?: string) => {
             @select-chapter="handleSelectChapter"
             @active-section="(id) => (activeSectionId = id)"
             @layout-change="scheduleScrollRefresh(false)"
+            @open-reduction="handleOpenReduction"
+            @open-typeclass="handleOpenTypeclass"
+            @open-h99="handleOpenH99"
           />
         </main>
       </div>
 
-      <!-- Mode 2: 4 Isometric Anatomy Apparatuses + 3 Manim Films Gallery -->
-      <main v-else-if="activeMode === 'apparatus'" class="standalone-main">
-        <ApparatusGallery
-          :reader-theme="readerTheme"
+      <!-- Mode 2: Equational Reduction & Evaluation Stepper Lab + Manim Motion Films -->
+      <main v-else-if="activeMode === 'reduction'" class="standalone-main">
+        <ReductionLabView
+          :initial-scenario-id="targetReductionId"
           @load-ghci="handleLoadGhci"
-          @jump-chapter="handleSelectChapter"
+          @select-chapter="handleSelectChapter"
+          @open-h99="handleOpenH99"
         />
       </main>
 
-      <!-- Mode 3: Full-Workspace Embedded GHCi Sandbox -->
+      <!-- Mode 3: Interactive Typeclass Hierarchy Graph & Typed Holes Lab -->
+      <main v-else-if="activeMode === 'typeclass'" class="standalone-main">
+        <TypeclassGraph
+          :initial-node="targetTypeclassNode"
+          @load-ghci="handleLoadGhci"
+          @select-chapter="handleSelectChapter"
+          @search-hackage="handleSearchHackage"
+        />
+      </main>
+
+      <!-- Mode 4: Ninety-Nine Haskell Problems (H-99) Practice Arena -->
+      <main v-else-if="activeMode === 'h99'" class="standalone-main">
+        <H99Arena
+          :initial-problem-id="targetH99ProblemId"
+          @load-ghci="handleLoadGhci"
+          @select-chapter="handleSelectChapter"
+          @open-reduction="handleOpenReduction"
+        />
+      </main>
+
+      <!-- Mode 5: Full-Workspace Embedded GHCi Sandbox -->
       <main v-else-if="activeMode === 'sandbox'" class="sandbox-main">
         <div class="sandbox-container">
           <GhciWorkbench
@@ -409,13 +480,16 @@ const handleLoadGhci = (code: string, label?: string) => {
         </div>
       </main>
 
-      <!-- Mode 4: Hackage Authoritative Signatures & Package Explorer -->
+      <!-- Mode 6: Hackage Authoritative Signatures & Package Explorer -->
       <main v-else class="standalone-main">
-        <HackageExplorer @load-ghci="handleLoadGhci" />
+        <HackageExplorer
+          :initial-query="targetHackageQuery"
+          @load-ghci="handleLoadGhci"
+        />
       </main>
     </div>
 
-    <!-- Global Slide-Over GHCi Drawer (active in reader / apparatus / hackage modes) -->
+    <!-- Global Slide-Over GHCi Drawer (active in all non-sandbox modes) -->
     <GhciWorkbench
       v-if="activeMode !== 'sandbox'"
       v-model:open="ghciOpen"
