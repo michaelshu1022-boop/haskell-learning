@@ -52,10 +52,16 @@ interface ReplEntry {
   fallbackNotice?: string;
 }
 
-const props = defineProps<{
-  open: boolean;
-  incomingCode?: IncomingGhciCode | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    embedded?: boolean;
+    incomingCode?: IncomingGhciCode | null;
+  }>(),
+  {
+    embedded: false,
+  },
+);
 
 const emit = defineEmits<{
   (e: 'update:open', val: boolean): void;
@@ -257,7 +263,7 @@ const handleEditorKeydown = (e: KeyboardEvent) => {
 };
 
 const handleGlobalKeydown = (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && props.open) {
+  if (e.key === 'Escape' && props.open && !props.embedded) {
     emit('update:open', false);
   }
 };
@@ -279,10 +285,25 @@ watch(
   },
 );
 
+const isLocalDevHost = () => {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname;
+  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
+};
+
+let hasAutoProbed = false;
+
+const maybeAutoProbeHealth = () => {
+  if (hasAutoProbed || !isLocalDevHost()) return;
+  hasAutoProbed = true;
+  void refreshHealth();
+};
+
 watch(
-  () => props.open,
+  () => props.open || props.embedded,
   async (isOpen) => {
     if (isOpen) {
+      maybeAutoProbeHealth();
       await nextTick();
       editorTextareaRef.value?.focus();
       await scrollTerminalToBottom();
@@ -291,7 +312,9 @@ watch(
 );
 
 onMounted(() => {
-  void refreshHealth();
+  if (props.open || props.embedded) {
+    maybeAutoProbeHealth();
+  }
   window.addEventListener('keydown', handleGlobalKeydown);
 });
 
@@ -301,8 +324,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="ghci-fade">
+  <Teleport to="body" :disabled="embedded">
+    <Transition v-if="!embedded" name="ghci-fade">
       <div
         v-if="open"
         class="ghci-backdrop"
@@ -311,13 +334,16 @@ onUnmounted(() => {
       />
     </Transition>
 
-    <Transition name="ghci-slide">
+    <Transition :name="embedded ? '' : 'ghci-slide'">
       <aside
-        v-if="open"
+        v-if="open || embedded"
         class="ghci-drawer"
-        :class="{ 'ghci-drawer--expanded': expanded }"
-        role="dialog"
-        aria-modal="false"
+        :class="{
+          'ghci-drawer--expanded': expanded && !embedded,
+          'ghci-drawer--embedded': embedded,
+        }"
+        :role="embedded ? 'region' : 'dialog'"
+        :aria-modal="embedded ? undefined : 'false'"
         aria-label="GHCi 交互工作台"
       >
         <!-- Editorial Paper Top Chrome -->
@@ -330,7 +356,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="ghci-header-controls">
+          <div v-if="!embedded" class="ghci-header-controls">
             <button
               type="button"
               class="ghci-icon-btn"
@@ -628,6 +654,21 @@ onUnmounted(() => {
 
 .ghci-drawer--expanded {
   width: min(860px, 96vw);
+}
+
+.ghci-drawer--embedded {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  z-index: 1;
+  width: 100%;
+  height: calc(100dvh - var(--header-height) - 2rem);
+  min-height: 540px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-paper);
+  overflow: hidden;
 }
 
 /* Header */
@@ -1193,7 +1234,7 @@ onUnmounted(() => {
   border-radius: var(--radius-sm, 6px);
   border: 1px solid var(--accent, #1e5a50);
   background: var(--accent, #1e5a50);
-  color: #ffffff;
+  color: var(--accent-contrast, #ffffff);
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;

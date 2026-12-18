@@ -1,334 +1,420 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { BookOpen, FlaskConical, Film, Library, Terminal, Menu, X } from 'lucide-vue-next';
-
-export type NavSectionId = 'curriculum' | 'labs' | 'animations' | 'hackage';
+import { computed } from 'vue';
+import {
+  PanelLeft,
+  PanelLeftClose,
+  Sun,
+  Moon,
+  Terminal,
+  BookOpen,
+  Cog,
+  Library,
+} from 'lucide-vue-next';
+import type { AppMode, ReaderTheme } from '../types/haskell';
 
 const props = defineProps<{
-  activeSection: NavSectionId;
-  completedCount: number;
-  totalChapters: number;
+  activeMode: AppMode;
+  readerTheme: ReaderTheme;
+  sidebarOpen: boolean;
+  readingProgress: number; // 0 to 100
   ghciOpen: boolean;
+  activeChapterLabel?: string;
 }>();
 
 const emit = defineEmits<{
-  (e: 'navigate', section: NavSectionId): void;
+  (e: 'update:activeMode', mode: AppMode): void;
+  (e: 'toggle-theme'): void;
+  (e: 'toggle-sidebar'): void;
   (e: 'toggle-ghci'): void;
 }>();
 
-const mobileMenuOpen = ref(false);
-
-const navItems: { id: NavSectionId; label: string; icon: typeof BookOpen }[] = [
-  { id: 'curriculum', label: '课程路径', icon: BookOpen },
-  { id: 'labs', label: '交互实验室', icon: FlaskConical },
-  { id: 'animations', label: '动画剧场', icon: Film },
-  { id: 'hackage', label: 'Hackage 速查', icon: Library },
+const MODE_TABS: { id: AppMode; label: string; shortLabel: string; icon: 'book' | 'cog' | 'terminal' | 'library' }[] = [
+  { id: 'reader', label: '精读', shortLabel: '精读', icon: 'book' },
+  { id: 'apparatus', label: '机械装置', shortLabel: '装置', icon: 'cog' },
+  { id: 'sandbox', label: 'GHCi 沙盒', shortLabel: 'GHCi', icon: 'terminal' },
+  { id: 'hackage', label: 'Hackage 速查', shortLabel: 'Hackage', icon: 'library' },
 ];
 
-const handleNavClick = (id: NavSectionId) => {
-  mobileMenuOpen.value = false;
-  emit('navigate', id);
-};
+const clampedProgress = computed(() =>
+  Math.max(0, Math.min(100, Number.isFinite(props.readingProgress) ? props.readingProgress : 0)),
+);
 </script>
 
 <template>
-  <header class="app-header">
-    <div class="container header-inner">
-      <a href="#hero" class="brand" @click.prevent="handleNavClick('curriculum')">
-        <span class="brand-mark" aria-hidden="true">λ</span>
-        <span class="brand-text">
-          <span class="brand-title">Haskell 交互专著</span>
-          <span class="brand-sub">LYAH · GHC base</span>
-        </span>
-      </a>
-
-      <nav class="desktop-nav" aria-label="主导航">
+  <header class="masthead" role="banner">
+    <div class="masthead-inner">
+      <!-- Left: Bookmark toggle + λ Colophon -->
+      <div class="masthead-left">
         <button
-          v-for="item in navItems"
-          :key="item.id"
+          v-if="activeMode === 'reader'"
           type="button"
-          class="nav-link"
-          :class="{ 'nav-link--active': props.activeSection === item.id }"
-          @click="handleNavClick(item.id)"
+          class="icon-action"
+          :aria-expanded="sidebarOpen"
+          :title="sidebarOpen ? '收起章节目录' : '展开章节目录'"
+          aria-label="切换章节目录"
+          @click="emit('toggle-sidebar')"
         >
-          <component :is="item.icon" :size="15" :stroke-width="1.8" />
-          <span>{{ item.label }}</span>
+          <PanelLeftClose v-if="sidebarOpen" :size="17" :stroke-width="1.65" />
+          <PanelLeft v-else :size="17" :stroke-width="1.65" />
+        </button>
+
+        <button
+          type="button"
+          class="colophon-btn"
+          title="返回教材精读"
+          @click="emit('update:activeMode', 'reader')"
+        >
+          <span class="colophon-glyph mono-num" aria-hidden="true">λ</span>
+          <span class="colophon-title">Haskell 专著</span>
+        </button>
+
+        <span
+          v-if="activeMode === 'reader' && activeChapterLabel"
+          class="masthead-chapter-crumb"
+          aria-hidden="true"
+        >
+          <span class="crumb-sep">/</span>
+          <span class="crumb-text">{{ activeChapterLabel }}</span>
+        </span>
+      </div>
+
+      <!-- Center: 4 Hairline-Underline Mode Tabs -->
+      <nav class="mode-nav" aria-label="视图模式切换">
+        <button
+          v-for="tab in MODE_TABS"
+          :key="tab.id"
+          type="button"
+          class="mode-tab"
+          :class="{ 'is-active': activeMode === tab.id }"
+          :aria-current="activeMode === tab.id ? 'page' : undefined"
+          @click="emit('update:activeMode', tab.id)"
+        >
+          <BookOpen v-if="tab.icon === 'book'" :size="14" :stroke-width="1.7" class="tab-icon" />
+          <Cog v-else-if="tab.icon === 'cog'" :size="14" :stroke-width="1.7" class="tab-icon" />
+          <Terminal v-else-if="tab.icon === 'terminal'" :size="14" :stroke-width="1.7" class="tab-icon" />
+          <Library v-else :size="14" :stroke-width="1.7" class="tab-icon" />
+          <span class="tab-label-full">{{ tab.label }}</span>
+          <span class="tab-label-short">{{ tab.shortLabel }}</span>
         </button>
       </nav>
 
-      <div class="header-actions">
-        <div
-          class="progress-chip mono-num"
-          :title="`已掌握 ${props.completedCount} / ${props.totalChapters} 章`"
-        >
-          <span class="progress-dot" aria-hidden="true" />
-          <span>{{ props.completedCount }}/{{ props.totalChapters }} 章</span>
-        </div>
-
+      <!-- Right: Paper/Ink Reading Theme Toggle + Discreet GHCi Drawer Trigger -->
+      <div class="masthead-right">
         <button
           type="button"
-          class="ghci-toggle"
-          :class="{ 'ghci-toggle--active': props.ghciOpen }"
-          :aria-expanded="props.ghciOpen"
-          @click="emit('toggle-ghci')"
+          class="theme-toggle"
+          :title="readerTheme === 'paper' ? '切换至深墨夜间主题' : '切换至暖纸阅读主题'"
+          :aria-label="readerTheme === 'paper' ? '切换至深墨主题' : '切换至暖纸主题'"
+          @click="emit('toggle-theme')"
         >
-          <Terminal :size="15" :stroke-width="1.9" />
-          <span>GHCi 工作台</span>
+          <Moon v-if="readerTheme === 'paper'" :size="15" :stroke-width="1.65" />
+          <Sun v-else :size="15" :stroke-width="1.65" />
+          <span class="theme-label">{{ readerTheme === 'paper' ? '深墨' : '暖纸' }}</span>
         </button>
 
         <button
+          v-if="activeMode !== 'sandbox'"
           type="button"
-          class="mobile-menu-btn"
-          :aria-expanded="mobileMenuOpen"
-          aria-label="展开导航菜单"
-          @click="mobileMenuOpen = !mobileMenuOpen"
+          class="ghci-trigger"
+          :class="{ 'is-open': ghciOpen }"
+          :aria-expanded="ghciOpen"
+          title="打开或关闭右侧 GHCi 抽屉"
+          @click="emit('toggle-ghci')"
         >
-          <X v-if="mobileMenuOpen" :size="20" />
-          <Menu v-else :size="20" />
+          <Terminal :size="14" :stroke-width="1.75" />
+          <span class="mono-num">GHCi</span>
         </button>
       </div>
     </div>
 
-    <div v-if="mobileMenuOpen" class="mobile-nav-drawer">
-      <div class="container mobile-nav-list">
-        <button
-          v-for="item in navItems"
-          :key="item.id"
-          type="button"
-          class="mobile-nav-item"
-          :class="{ 'mobile-nav-item--active': props.activeSection === item.id }"
-          @click="handleNavClick(item.id)"
-        >
-          <component :is="item.icon" :size="17" />
-          <span>{{ item.label }}</span>
-        </button>
-      </div>
+    <!-- Ultra-thin 2px Scroll-Driven Chapter Reading Progress Rule -->
+    <div
+      v-if="activeMode === 'reader'"
+      class="reading-progress-track"
+      role="progressbar"
+      aria-label="当前章节阅读进度"
+      :aria-valuenow="Math.round(clampedProgress)"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <div
+        class="reading-progress-fill"
+        :style="{ transform: `scaleX(${clampedProgress / 100})` }"
+      />
     </div>
   </header>
 </template>
 
 <style scoped>
-.app-header {
+.masthead {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 60;
   height: var(--header-height);
-  background-color: rgba(247, 245, 240, 0.9);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: var(--bg-header);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.header-inner {
+.masthead-inner {
   height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline: clamp(0.75rem, 2vw, 1.5rem);
+}
+
+/* Left Zone */
+.masthead-left {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1.25rem;
+  gap: 0.45rem;
+  min-width: 0;
 }
 
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.72rem;
-  color: var(--ink-primary);
-  text-decoration: none;
-  flex-shrink: 0;
-}
-
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.icon-action {
+  display: grid;
+  place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 8px;
-  background-color: var(--accent);
-  color: var(--bg-surface);
-  font-family: var(--font-mono);
-  font-size: 1.15rem;
-  font-weight: 600;
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-}
-
-.brand-title {
-  font-size: 0.95rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--ink-primary);
-}
-
-.brand-sub {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  color: var(--ink-muted);
-}
-
-.desktop-nav {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.nav-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.42rem;
-  min-height: 38px;
-  padding: 0.45rem 0.85rem;
-  border: 1px solid transparent;
   border-radius: var(--radius-sm);
+  border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 0.88rem;
-  font-weight: 500;
-  transition: background-color 0.16s var(--ease-out-quart), color 0.16s var(--ease-out-quart),
-    border-color 0.16s var(--ease-out-quart);
+  flex-shrink: 0;
+  transition: background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart);
 }
 
-.nav-link:hover {
+.icon-action:hover {
   background-color: var(--bg-elevated);
   color: var(--ink-primary);
 }
 
-.nav-link--active {
-  background-color: var(--accent-soft);
-  border-color: rgba(30, 90, 80, 0.2);
-  color: var(--accent);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-}
-
-.progress-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.42rem;
-  padding: 0.35rem 0.7rem;
-  border-radius: 999px;
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  font-size: 0.78rem;
-  color: var(--ink-secondary);
-}
-
-.progress-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: var(--semantic-ok);
-}
-
-.ghci-toggle {
+.colophon-btn {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  min-height: 38px;
-  padding: 0.45rem 0.92rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
+  padding: 0.2rem 0.35rem;
+  border: none;
+  background: transparent;
   color: var(--ink-primary);
-  font-size: 0.85rem;
-  font-weight: 600;
-  transition: background-color 0.16s var(--ease-out-quart), border-color 0.16s var(--ease-out-quart),
-    color 0.16s var(--ease-out-quart);
+  flex-shrink: 0;
 }
 
-.ghci-toggle:hover {
-  border-color: var(--accent);
+.colophon-glyph {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--accent);
+  line-height: 1;
+}
+
+.colophon-title {
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.masthead-chapter-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.crumb-sep {
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+
+.crumb-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Center Mode Navigation */
+.mode-nav {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--header-height);
+  gap: 0.25rem;
+}
+
+.mode-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0 0.78rem;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.84rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.15s var(--ease-out-quart);
+}
+
+.mode-tab::after {
+  content: '';
+  position: absolute;
+  left: 0.65rem;
+  right: 0.65rem;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--accent);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 0.2s var(--ease-out-quart);
+}
+
+.mode-tab:hover {
+  color: var(--ink-primary);
+}
+
+.mode-tab.is-active {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.mode-tab.is-active .tab-icon {
   color: var(--accent);
 }
 
-.ghci-toggle--active {
-  background-color: var(--bg-code);
-  border-color: var(--bg-code);
-  color: var(--ink-code);
+.mode-tab.is-active::after {
+  transform: scaleX(1);
 }
 
-.ghci-toggle--active:hover {
-  color: var(--bg-surface);
-  border-color: var(--accent);
-}
-
-.mobile-menu-btn {
+.tab-label-short {
   display: none;
+}
+
+/* Right Zone */
+.masthead-right {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  height: 32px;
+  padding: 0 0.6rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  transition: background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart), border-color 0.14s var(--ease-out-quart);
+}
+
+.theme-toggle:hover {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.ghci-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  height: 32px;
+  padding: 0 0.68rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background-color: var(--bg-surface);
   color: var(--ink-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: border-color 0.14s var(--ease-out-quart), background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart);
 }
 
-.mobile-nav-drawer {
-  border-top: 1px solid var(--border-subtle);
-  background-color: var(--bg-canvas);
-  border-bottom: 1px solid var(--border-strong);
-  padding-block: 0.75rem;
-}
-
-.mobile-nav-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-}
-
-.mobile-nav-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 44px;
-  padding: 0.6rem 0.85rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface);
-  color: var(--ink-primary);
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-
-.mobile-nav-item--active {
+.ghci-trigger:hover,
+.ghci-trigger.is-open {
   border-color: var(--accent);
   background-color: var(--accent-soft);
   color: var(--accent);
 }
 
-@media (max-width: 960px) {
-  .desktop-nav,
-  .progress-chip {
-    display: none;
-  }
+/* 2px Scroll Reading Progress Rule */
+.reading-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: transparent;
+  pointer-events: none;
+  overflow: hidden;
+}
 
-  .mobile-menu-btn {
-    display: inline-flex;
+.reading-progress-fill {
+  width: 100%;
+  height: 100%;
+  background-color: var(--accent);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+@media (max-width: 1080px) {
+  .masthead-chapter-crumb {
+    display: none;
   }
 }
 
-@media (max-width: 480px) {
-  .brand-sub {
+@media (max-width: 767px) {
+  .masthead-inner {
+    grid-template-columns: auto 1fr auto;
+    gap: 0.35rem;
+    padding-inline: 0.5rem;
+  }
+
+  .colophon-title,
+  .theme-label,
+  .tab-icon {
     display: none;
   }
 
-  .ghci-toggle span {
-    display: none;
-  }
-
-  .ghci-toggle {
-    min-width: 44px;
-    min-height: 44px;
+  .mode-nav {
     justify-content: center;
-    padding: 0.5rem;
+    gap: 0.1rem;
+    overflow-x: auto;
+  }
+
+  .mode-tab {
+    padding: 0 0.5rem;
+    font-size: 0.8rem;
+  }
+
+  .mode-tab::after {
+    left: 0.35rem;
+    right: 0.35rem;
+  }
+
+  .tab-label-full {
+    display: none;
+  }
+
+  .tab-label-short {
+    display: inline;
+  }
+
+  .theme-toggle,
+  .ghci-trigger {
+    min-height: 36px;
+    padding: 0 0.5rem;
   }
 }
 </style>

@@ -10,3 +10,6 @@ FIX_P0_BRIEF.md
 .env
 .env.*
 .vercel/
+
+# Hackage full data dump (large files, do not commit)
+data/hackage/

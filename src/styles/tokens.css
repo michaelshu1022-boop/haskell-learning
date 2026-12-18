@@ -1,52 +1,117 @@
-:root {
-  /* Surfaces */
-  --bg-canvas: #F7F5F0;
-  --bg-surface: #FFFFFF;
-  --bg-elevated: #EFECE5;
-  --bg-code: #1B1E24;
+:root,
+[data-reader-theme='paper'] {
+  color-scheme: light;
 
-  /* Ink */
-  --ink-primary: #181A1F;
-  --ink-secondary: #525866;
-  --ink-muted: #7C8290;
-  --ink-code: #E6EAF0;
+  /* Editorial Warm Paper Surfaces */
+  --bg-canvas: #f6f3ec;
+  --bg-surface: #fcfbf8;
+  --bg-elevated: #ede8dd;
+  --bg-header: rgba(246, 243, 236, 0.9);
+  --bg-code: #181b20;
+  --bg-code-header: #1f232a;
 
-  /* Borders */
-  --border-subtle: rgba(24, 26, 31, 0.10);
-  --border-strong: rgba(24, 26, 31, 0.22);
+  /* Manuscript Ink */
+  --ink-primary: #1a1b1e;
+  --ink-secondary: #4e535e;
+  --ink-muted: #767b86;
+  --ink-code: #e8ecf2;
+  --ink-code-muted: #98a2b3;
 
-  /* Single Primary Accent — Deep Botanical Teal */
-  --accent: #1E5A50;
-  --accent-hover: #16443C;
-  --accent-soft: rgba(30, 90, 80, 0.10);
+  /* Hairline & Structural Borders */
+  --border-subtle: rgba(26, 27, 30, 0.1);
+  --border-strong: rgba(26, 27, 30, 0.22);
+  --border-code: rgba(232, 236, 242, 0.11);
 
-  /* Semantic Teaching Accents */
-  --semantic-warn: #A85722;
-  --semantic-warn-soft: rgba(168, 87, 34, 0.10);
-  --semantic-error: #A63434;
-  --semantic-error-soft: rgba(166, 52, 52, 0.10);
-  --semantic-ok: #266A4A;
-  --semantic-ok-soft: rgba(38, 106, 74, 0.10);
-  --semantic-info: #2D5A88;
-  --semantic-info-soft: rgba(45, 90, 136, 0.10);
+  /* Singular Primary Accent — Botanical Pine */
+  --accent: #1e5a50;
+  --accent-hover: #15433b;
+  --accent-soft: rgba(30, 90, 80, 0.09);
+  --accent-border: rgba(30, 90, 80, 0.28);
+  --accent-contrast: #fcfbf8;
 
-  /* Typography */
+  /* Pedagogical Semantic Accents */
+  --semantic-warn: #a85328;
+  --semantic-warn-soft: rgba(168, 83, 40, 0.08);
+  --semantic-warn-border: rgba(168, 83, 40, 0.28);
+  --semantic-error: #a63434;
+  --semantic-error-soft: rgba(166, 52, 52, 0.09);
+  --semantic-ok: #266a4a;
+  --semantic-ok-soft: rgba(38, 106, 74, 0.1);
+  --semantic-info: #2d5a88;
+  --semantic-info-soft: rgba(45, 90, 136, 0.1);
+
+  /* Paper Grain & Elevation */
+  --grain-color: rgba(26, 27, 30, 0.85);
+  --grain-opacity: 0.022;
+  --shadow-paper: 0 10px 28px -18px rgba(26, 27, 30, 0.14), 0 1px 2px rgba(26, 27, 30, 0.04);
+  --shadow-float: 0 24px 52px -24px rgba(26, 27, 30, 0.24), 0 2px 6px rgba(26, 27, 30, 0.06);
+
+  /* Editorial Typography */
   --font-display: 'Instrument Serif', 'Noto Serif SC', serif;
-  --font-sans: 'Plus Jakarta Sans', 'Noto Sans SC', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Radii & Elevation */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --shadow-paper: 0 12px 32px -20px rgba(24, 26, 31, 0.16), 0 1px 2px rgba(24, 26, 31, 0.04);
-  --shadow-float: 0 22px 48px -22px rgba(24, 26, 31, 0.24), 0 2px 6px rgba(24, 26, 31, 0.06);
+  /* Reading Measures & Shell Geometry */
+  --measure: 72ch;
+  --breakout: 940px;
+  --container-max: 1180px;
+  --header-height: 52px;
+  --sidebar-width: 276px;
+  --section-gap: clamp(3rem, 5.5vw, 4.75rem);
 
-  /* Layout */
-  --container-max: 1380px;
-  --header-height: 68px;
-  --section-gap: clamp(3.5rem, 7vw, 6rem);
+  /* Radii */
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
 
-  /* Transitions */
+  /* Motion */
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+[data-reader-theme='ink'] {
+  color-scheme: dark;
+
+  /* Deep Nocturnal Ink Surfaces */
+  --bg-canvas: #141518;
+  --bg-surface: #1c1e23;
+  --bg-elevated: #24272e;
+  --bg-header: rgba(20, 21, 24, 0.9);
+  --bg-code: #0f1115;
+  --bg-code-header: #161920;
+
+  /* Soft Ivory Ink */
+  --ink-primary: #eceae4;
+  --ink-secondary: #a9aeb8;
+  --ink-muted: #7c828e;
+  --ink-code: #e8ecf2;
+  --ink-code-muted: #8b94a5;
+
+  /* Nocturne Borders */
+  --border-subtle: rgba(236, 234, 228, 0.1);
+  --border-strong: rgba(236, 234, 228, 0.22);
+  --border-code: rgba(236, 234, 228, 0.11);
+
+  /* Singular Primary Accent — Calibrated Botanical Seafoam */
+  --accent: #5ca99c;
+  --accent-hover: #73bfb2;
+  --accent-soft: rgba(92, 169, 156, 0.14);
+  --accent-border: rgba(92, 169, 156, 0.34);
+  --accent-contrast: #0f1413;
+
+  /* Pedagogical Semantic Accents (Dark-calibrated) */
+  --semantic-warn: #df8a5d;
+  --semantic-warn-soft: rgba(223, 138, 93, 0.12);
+  --semantic-warn-border: rgba(223, 138, 93, 0.34);
+  --semantic-error: #e27c7c;
+  --semantic-error-soft: rgba(226, 124, 124, 0.14);
+  --semantic-ok: #65b98e;
+  --semantic-ok-soft: rgba(101, 185, 142, 0.14);
+  --semantic-info: #7db0e3;
+  --semantic-info-soft: rgba(125, 176, 227, 0.14);
+
+  /* Nocturnal Grain & Elevation */
+  --grain-color: rgba(236, 234, 228, 0.6);
+  --grain-opacity: 0.018;
+  --shadow-paper: 0 12px 30px -18px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 28px 60px -20px rgba(0, 0, 0, 0.72), 0 2px 8px rgba(0, 0, 0, 0.45);
 }

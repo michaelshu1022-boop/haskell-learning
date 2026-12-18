@@ -1,134 +1,172 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { CheckCircle2, Circle, FlaskConical, ChevronDown } from 'lucide-vue-next';
+import { computed } from 'vue';
+import { X, Check, Hash } from 'lucide-vue-next';
 import type { Chapter, LearningStage } from '../types/haskell';
+
+interface StageMeta {
+  id: LearningStage;
+  label: string;
+  caption?: string;
+}
 
 const props = defineProps<{
   chapters: Chapter[];
+  stages: StageMeta[];
   activeChapterId: number;
+  activeSectionId?: string;
   completedIds: number[];
+  open: boolean;
 }>();
 
 const emit = defineEmits<{
-  (e: 'select', chapterId: number): void;
+  (e: 'select-chapter', chapterId: number): void;
+  (e: 'select-section', sectionId: string): void;
+  (e: 'close'): void;
 }>();
 
-const mobileExpanded = ref(false);
-
-const stageOrder: LearningStage[] = [
-  'foundations',
-  'functions-types',
-  'abstractions',
-  'monads-structures',
-];
-
-const stageGroups = computed(() => {
-  return stageOrder
-    .map((stage) => {
-      const list = props.chapters.filter((ch) => ch.stage === stage);
-      if (list.length === 0) return null;
-      return {
-        stage,
-        label: list[0].stageLabel,
-        chapters: list,
-      };
-    })
-    .filter((group): group is NonNullable<typeof group> => group !== null);
+const groupedStages = computed(() => {
+  return props.stages.map((stage) => ({
+    ...stage,
+    items: props.chapters.filter((ch) => ch.stage === stage.id),
+  }));
 });
 
-const activeChapter = computed(() =>
-  props.chapters.find((c) => c.id === props.activeChapterId) ?? props.chapters[0]
-);
+const completedSet = computed(() => new Set(props.completedIds));
 
-const progressPercent = computed(() => {
-  if (props.chapters.length === 0) return 0;
-  return Math.round((props.completedIds.length / props.chapters.length) * 100);
-});
-
-const isCompleted = (id: number) => props.completedIds.includes(id);
-
-const formatChapterNum = (id: number) => String(id).padStart(2, '0');
-
-const labLabelMap: Record<'fold' | 'monad' | 'micro', string> = {
-  fold: 'Fold 实验',
-  monad: 'Monad 实验',
-  micro: '微实验',
+const handleChapterClick = (id: number) => {
+  emit('select-chapter', id);
+  if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+    emit('close');
+  }
 };
 
-const handleSelect = (id: number) => {
-  emit('select', id);
-  mobileExpanded.value = false;
+const handleSectionClick = (sectionId: string) => {
+  emit('select-section', sectionId);
+  if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+    emit('close');
+  }
 };
+
+const shortChapterTitle = (chapter: Chapter) => {
+  return chapter.title.replace(/^第[一二三四五六七八九十百0-9]+章[：:\s]*/, '');
+};
+
+const padIndex = (id: number) => String(id).padStart(2, '0');
 </script>
 
 <template>
-  <aside class="chapter-sidebar" aria-label="14 章课程目录">
-    <!-- Mobile compact trigger -->
-    <button
-      type="button"
-      class="mobile-toc-trigger"
-      :aria-expanded="mobileExpanded"
-      @click="mobileExpanded = !mobileExpanded"
-    >
-      <div class="mobile-toc-meta">
-        <span class="mono-num mobile-toc-num">
-          第 {{ activeChapter ? formatChapterNum(activeChapter.id) : '01' }} 章
-        </span>
-        <span class="mobile-toc-title">{{ activeChapter?.title }}</span>
-      </div>
-      <ChevronDown
-        :size="18"
-        class="mobile-toc-chevron"
-        :class="{ 'mobile-toc-chevron--open': mobileExpanded }"
-      />
-    </button>
+  <!-- Mobile Backdrop -->
+  <Transition name="toc-fade">
+    <div
+      v-if="open"
+      class="sidebar-backdrop"
+      aria-hidden="true"
+      @click="emit('close')"
+    />
+  </Transition>
 
-    <div class="sidebar-panel" :class="{ 'sidebar-panel--open': mobileExpanded }">
-      <div class="sidebar-progress">
-        <div class="progress-row">
-          <span class="progress-title">学习进度</span>
-          <span class="mono-num progress-stat">
-            {{ props.completedIds.length }} / {{ props.chapters.length }}（{{ progressPercent }}%）
+  <aside
+    class="chapter-sidebar"
+    :class="{ 'is-open': open }"
+    aria-label="教材章节书签目录"
+  >
+    <div class="sidebar-inner">
+      <div class="sidebar-head">
+        <div class="sidebar-title-group">
+          <span class="sidebar-kicker mono-num">LYAH · 14 CHAPTERS</span>
+          <span class="sidebar-progress mono-num">
+            已读 {{ completedIds.length }} / {{ chapters.length }}
           </span>
         </div>
-        <div class="progress-track" role="progressbar" :aria-valuenow="progressPercent" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" :style="{ width: `${progressPercent}%` }" />
-        </div>
+        <button
+          type="button"
+          class="sidebar-close-mobile"
+          aria-label="关闭目录"
+          @click="emit('close')"
+        >
+          <X :size="16" />
+        </button>
       </div>
 
-      <nav class="stage-list">
-        <section v-for="group in stageGroups" :key="group.stage" class="stage-group">
-          <h3 class="stage-heading">{{ group.label }}</h3>
+      <nav class="sidebar-scroll" aria-label="章节列表">
+        <section
+          v-for="(stage, stageIdx) in groupedStages"
+          :key="stage.id"
+          class="stage-group"
+        >
+          <h2 class="stage-heading">
+            <span class="stage-num mono-num">0{{ stageIdx + 1 }}</span>
+            <span>{{ stage.label }}</span>
+          </h2>
+
           <ul class="chapter-list">
-            <li v-for="ch in group.chapters" :key="ch.id">
+            <li
+              v-for="ch in stage.items"
+              :key="ch.id"
+              class="chapter-item"
+              :class="{ 'is-active': ch.id === activeChapterId }"
+            >
               <button
                 type="button"
                 class="chapter-btn"
-                :class="{
-                  'chapter-btn--active': ch.id === props.activeChapterId,
-                  'chapter-btn--done': isCompleted(ch.id),
-                }"
-                :aria-current="ch.id === props.activeChapterId ? 'page' : undefined"
-                @click="handleSelect(ch.id)"
+                :aria-current="ch.id === activeChapterId ? 'page' : undefined"
+                @click="handleChapterClick(ch.id)"
               >
-                <span class="chapter-status" aria-hidden="true">
-                  <CheckCircle2 v-if="isCompleted(ch.id)" :size="15" class="icon-done" />
-                  <Circle v-else :size="15" class="icon-pending" />
-                </span>
-                <span class="chapter-body">
-                  <span class="chapter-top">
-                    <span class="mono-num chapter-num">{{ formatChapterNum(ch.id) }}</span>
-                    <span class="chapter-name">{{ ch.title }}</span>
-                  </span>
-                  <span class="chapter-meta">
-                    <span class="difficulty-tag">{{ ch.difficulty }}</span>
-                    <span v-if="ch.relatedLab" class="lab-badge">
-                      <FlaskConical :size="11" />
-                      <span>{{ labLabelMap[ch.relatedLab] }}</span>
-                    </span>
-                  </span>
+                <span class="chapter-num mono-num">{{ padIndex(ch.id) }}</span>
+                <span class="chapter-name">{{ shortChapterTitle(ch) }}</span>
+                <span
+                  class="completion-mark"
+                  :class="{ 'is-done': completedSet.has(ch.id) }"
+                  :title="completedSet.has(ch.id) ? '已标记读完' : '未读'"
+                >
+                  <Check v-if="completedSet.has(ch.id)" :size="10" :stroke-width="2.6" />
                 </span>
               </button>
+
+              <!-- Expandable In-Chapter Section Anchor Tree for Active Chapter -->
+              <ul
+                v-if="ch.id === activeChapterId && ch.sections.length > 0"
+                class="section-tree"
+                aria-label="本章小节索引"
+              >
+                <li
+                  v-for="(sec, sIdx) in ch.sections"
+                  :key="sec.id || sIdx"
+                  class="section-node"
+                >
+                  <button
+                    type="button"
+                    class="section-anchor-btn"
+                    :class="{ 'is-current': activeSectionId === (sec.id || `sec-${ch.id}-${sIdx}`) }"
+                    @click="handleSectionClick(sec.id || `sec-${ch.id}-${sIdx}`)"
+                  >
+                    <Hash :size="11" class="section-hash" />
+                    <span class="section-anchor-text">{{ sec.heading }}</span>
+                  </button>
+                </li>
+                <li v-if="ch.quizzes && ch.quizzes.length > 0" class="section-node">
+                  <button
+                    type="button"
+                    class="section-anchor-btn"
+                    :class="{ 'is-current': activeSectionId === `ch-${ch.id}-quizzes` }"
+                    @click="handleSectionClick(`ch-${ch.id}-quizzes`)"
+                  >
+                    <Hash :size="11" class="section-hash" />
+                    <span class="section-anchor-text">互动思考题 ({{ ch.quizzes.length }})</span>
+                  </button>
+                </li>
+                <li v-if="ch.exercises && ch.exercises.length > 0" class="section-node">
+                  <button
+                    type="button"
+                    class="section-anchor-btn"
+                    :class="{ 'is-current': activeSectionId === `ch-${ch.id}-exercises` }"
+                    @click="handleSectionClick(`ch-${ch.id}-exercises`)"
+                  >
+                    <Hash :size="11" class="section-hash" />
+                    <span class="section-anchor-text">动手练习 ({{ ch.exercises.length }})</span>
+                  </button>
+                </li>
+              </ul>
             </li>
           </ul>
         </section>
@@ -138,244 +176,282 @@ const handleSelect = (id: number) => {
 </template>
 
 <style scoped>
+.sidebar-backdrop {
+  display: none;
+}
+
 .chapter-sidebar {
   position: sticky;
-  top: calc(var(--header-height) + 1.25rem);
-  align-self: start;
+  top: var(--header-height);
+  height: calc(100dvh - var(--header-height));
+  width: 0;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-right: 1px solid transparent;
+  background-color: var(--bg-canvas);
+  transition: width 0.24s var(--ease-out-quart), border-color 0.2s ease;
 }
 
-.mobile-toc-trigger {
-  display: none;
-  width: 100%;
-  min-height: 50px;
-  padding: 0.75rem 1rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  text-align: left;
+.chapter-sidebar.is-open {
+  width: var(--sidebar-width);
+  border-right-color: var(--border-subtle);
 }
 
-.mobile-toc-meta {
+.sidebar-inner {
+  width: var(--sidebar-width);
+  height: 100%;
   display: flex;
   flex-direction: column;
-  min-width: 0;
 }
 
-.mobile-toc-num {
-  font-size: 0.74rem;
-  color: var(--accent);
-}
-
-.mobile-toc-title {
-  font-size: 0.94rem;
-  font-weight: 600;
-  color: var(--ink-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mobile-toc-chevron {
-  color: var(--ink-secondary);
-  transition: transform 0.2s var(--ease-out-quart);
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1rem 0.7rem;
+  border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 
-.mobile-toc-chevron--open {
-  transform: rotate(180deg);
-}
-
-.sidebar-panel {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  max-height: calc(100dvh - var(--header-height) - 2.5rem);
-  display: flex;
-  flex-direction: column;
-}
-
-.sidebar-progress {
-  padding: 1rem 1.1rem;
-  background-color: var(--bg-elevated);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.progress-row {
+.sidebar-title-group {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  width: 100%;
   gap: 0.5rem;
-  margin-bottom: 0.5rem;
 }
 
-.progress-title {
-  font-size: 0.82rem;
+.sidebar-kicker {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
   font-weight: 600;
-  color: var(--ink-primary);
 }
 
-.progress-stat {
-  font-size: 0.76rem;
+.sidebar-progress {
+  font-size: 0.72rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.sidebar-close-mobile {
+  display: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--ink-secondary);
 }
 
-.progress-track {
-  height: 5px;
-  border-radius: 999px;
-  background-color: rgba(24, 26, 31, 0.1);
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  background-color: var(--accent);
-  border-radius: 999px;
-  transition: width 0.3s var(--ease-out-quart);
-}
-
-.stage-list {
+.sidebar-scroll {
+  flex: 1;
   overflow-y: auto;
-  padding: 0.5rem 0 0.75rem;
+  padding: 0.85rem 0.75rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
 }
 
-.stage-group + .stage-group {
-  border-top: 1px solid var(--border-subtle);
-  margin-top: 0.45rem;
-  padding-top: 0.45rem;
+.stage-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
 }
 
 .stage-heading {
-  padding: 0.5rem 1.1rem 0.35rem;
-  font-size: 0.74rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.45rem 0.25rem;
+  font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.03em;
   color: var(--ink-muted);
+}
+
+.stage-num {
+  font-size: 0.68rem;
+  color: var(--accent);
+  opacity: 0.85;
 }
 
 .chapter-list {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
 }
 
 .chapter-btn {
   width: 100%;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.58rem 1.1rem;
+  display: grid;
+  grid-template-columns: 1.55rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.44rem 0.5rem;
+  border-radius: var(--radius-sm);
   border: none;
-  border-left: 2.5px solid transparent;
   background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.84rem;
+  line-height: 1.35;
   text-align: left;
-  transition: background-color 0.14s var(--ease-out-quart), border-color 0.14s var(--ease-out-quart);
+  transition: background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart);
 }
 
 .chapter-btn:hover {
-  background-color: rgba(239, 236, 229, 0.65);
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
 }
 
-.chapter-btn--active {
+.chapter-item.is-active > .chapter-btn {
   background-color: var(--accent-soft);
-  border-left-color: var(--accent);
-}
-
-.chapter-status {
-  margin-top: 0.15rem;
-  flex-shrink: 0;
-}
-
-.icon-done {
-  color: var(--semantic-ok);
-}
-
-.icon-pending {
-  color: var(--ink-muted);
-  opacity: 0.6;
-}
-
-.chapter-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.22rem;
-  min-width: 0;
-  flex: 1;
-}
-
-.chapter-top {
-  display: flex;
-  align-items: baseline;
-  gap: 0.45rem;
+  color: var(--ink-primary);
+  font-weight: 600;
 }
 
 .chapter-num {
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: var(--ink-muted);
-  flex-shrink: 0;
 }
 
-.chapter-btn--active .chapter-num {
+.chapter-item.is-active .chapter-num {
   color: var(--accent);
   font-weight: 600;
 }
 
 .chapter-name {
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.38;
-  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.chapter-btn--active .chapter-name {
-  font-weight: 600;
-  color: var(--accent-hover);
+.completion-mark {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  color: transparent;
+  flex-shrink: 0;
+  opacity: 0.45;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 
-.chapter-meta {
+.completion-mark.is-done {
+  opacity: 1;
+  border-color: var(--semantic-ok);
+  background-color: var(--semantic-ok-soft);
+  color: var(--semantic-ok);
+}
+
+/* In-chapter section anchor tree */
+.section-tree {
+  list-style: none;
+  margin: 0.25rem 0 0.45rem 1.05rem;
+  padding: 0.1rem 0 0.1rem 0.65rem;
+  border-left: 1px solid var(--border-subtle);
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.45rem;
+  flex-direction: column;
+  gap: 0.12rem;
 }
 
-.difficulty-tag {
-  font-size: 0.72rem;
-  color: var(--ink-muted);
-}
-
-.lab-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.22rem;
-  padding: 0.08rem 0.42rem;
+.section-anchor-btn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.26rem 0.4rem;
   border-radius: 4px;
-  background-color: var(--accent-soft);
-  color: var(--accent);
-  font-size: 0.7rem;
-  font-weight: 500;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.77rem;
+  line-height: 1.4;
+  text-align: left;
+  transition: color 0.13s ease, background-color 0.13s ease;
 }
 
-@media (max-width: 1024px) {
+.section-anchor-btn:hover {
+  color: var(--ink-primary);
+  background-color: var(--bg-elevated);
+}
+
+.section-anchor-btn.is-current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.section-hash {
+  margin-top: 0.2rem;
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+
+.section-anchor-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Mobile & Tablet Drawer Behavior */
+@media (max-width: 1023px) {
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    background: rgba(15, 17, 21, 0.36);
+    backdrop-filter: blur(2px);
+  }
+
   .chapter-sidebar {
-    position: static;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 80;
+    height: 100dvh;
+    width: min(300px, 86vw);
+    border-right: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-float);
+    transform: translateX(-100%);
+    transition: transform 0.24s var(--ease-out-quart);
   }
 
-  .mobile-toc-trigger {
-    display: flex;
+  .chapter-sidebar.is-open {
+    width: min(300px, 86vw);
+    transform: translateX(0);
   }
 
-  .sidebar-panel {
-    display: none;
-    margin-top: 0.65rem;
-    max-height: 60dvh;
+  .sidebar-inner {
+    width: 100%;
   }
 
-  .sidebar-panel--open {
-    display: flex;
+  .sidebar-title-group {
+    width: auto;
+    flex-direction: column;
+    gap: 0.15rem;
   }
+
+  .sidebar-close-mobile {
+    display: grid;
+  }
+}
+
+.toc-fade-enter-active,
+.toc-fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.toc-fade-enter-from,
+.toc-fade-leave-to {
+  opacity: 0;
 }
 </style>
