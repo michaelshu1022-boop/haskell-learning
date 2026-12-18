@@ -1,0 +1,35 @@
+[
+  {
+    "id": "fold-reduction",
+    "title": "Fold 归约树与 Thunk 空间演化",
+    "subtitle": "foldl vs foldl' vs foldr",
+    "description": "三幕直观对比左折叠 foldl 在堆上构造左嵌套 Thunk 链导致 O(n) 空间堆积、Data.List.foldl' 每步借助 seq 强制 WHNF 保持 O(1) 恒定空间，以及 foldr 从外向内构造右结合惰性列表以支持无限流与短路求值。",
+    "videoUrl": "/animations/fold_reduction.mp4",
+    "scriptPath": "manim_scenes/fold_reduction.py",
+    "durationLabel": "0:15",
+    "concepts": ["foldl Thunk 堆积", "foldl' 严格求值", "foldr 右结合惰性流"],
+    "rendered": true
+  },
+  {
+    "id": "functor-applicative-monad",
+    "title": "Functor / Applicative / Monad 态射演化",
+    "subtitle": "fmap (<$>) → (<*>) → (>>=)",
+    "description": "依次拆解 Functor 将纯函数 (+3) 提升进上下文盒（fmap）、Applicative 协调双盒 Just (+3) <*> Just 5，以及 Monad 通过 Kleisli 箭头 safeHalf 揭示直接 fmap 造成 Maybe (Maybe Double) 双层嵌套与 join 自动展平的本质。",
+    "videoUrl": "/animations/functor_applicative_monad.mp4",
+    "scriptPath": "manim_scenes/functor_applicative_monad.py",
+    "durationLabel": "0:16",
+    "concepts": ["fmap 上下文提升", "<*> 双盒应用", ">>= 与 join 展平"],
+    "rendered": true
+  },
+  {
+    "id": "zipper-navigation",
+    "title": "二叉树 Zipper 焦点移动与 Breadcrumbs",
+    "subtitle": "goLeft · goRight · goUp",
+    "description": "演示不可变二叉树中青色焦点框沿 goLeft、goRight 下潜并将沿途父节点与兄弟子树压入 Breadcrumbs 栈（LeftCrumb / RightCrumb），在焦点处 O(1) 修改节点后借 goUp 无损重建整树并实现零拷贝结构共享。",
+    "videoUrl": "/animations/zipper_navigation.mp4",
+    "scriptPath": "manim_scenes/zipper_navigation.py",
+    "durationLabel": "0:13",
+    "concepts": ["Focus 子树焦点", "Breadcrumbs 栈", "goUp 不可变结构共享"],
+    "rendered": true
+  }
+]

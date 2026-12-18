@@ -1,0 +1,52 @@
+:root {
+  /* Surfaces */
+  --bg-canvas: #F7F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #EFECE5;
+  --bg-code: #1B1E24;
+
+  /* Ink */
+  --ink-primary: #181A1F;
+  --ink-secondary: #525866;
+  --ink-muted: #7C8290;
+  --ink-code: #E6EAF0;
+
+  /* Borders */
+  --border-subtle: rgba(24, 26, 31, 0.10);
+  --border-strong: rgba(24, 26, 31, 0.22);
+
+  /* Single Primary Accent — Deep Botanical Teal */
+  --accent: #1E5A50;
+  --accent-hover: #16443C;
+  --accent-soft: rgba(30, 90, 80, 0.10);
+
+  /* Semantic Teaching Accents */
+  --semantic-warn: #A85722;
+  --semantic-warn-soft: rgba(168, 87, 34, 0.10);
+  --semantic-error: #A63434;
+  --semantic-error-soft: rgba(166, 52, 52, 0.10);
+  --semantic-ok: #266A4A;
+  --semantic-ok-soft: rgba(38, 106, 74, 0.10);
+  --semantic-info: #2D5A88;
+  --semantic-info-soft: rgba(45, 90, 136, 0.10);
+
+  /* Typography */
+  --font-display: 'Instrument Serif', 'Noto Serif SC', serif;
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans SC', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Radii & Elevation */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-paper: 0 12px 32px -20px rgba(24, 26, 31, 0.16), 0 1px 2px rgba(24, 26, 31, 0.04);
+  --shadow-float: 0 22px 48px -22px rgba(24, 26, 31, 0.24), 0 2px 6px rgba(24, 26, 31, 0.06);
+
+  /* Layout */
+  --container-max: 1380px;
+  --header-height: 68px;
+  --section-gap: clamp(3.5rem, 7vw, 6rem);
+
+  /* Transitions */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}

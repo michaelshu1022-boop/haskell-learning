@@ -1,0 +1,1301 @@
+<script setup lang="ts">
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import {
+  Terminal,
+  Play,
+  Code2,
+  Trash2,
+  X,
+  RefreshCw,
+  Maximize2,
+  Minimize2,
+  Copy,
+  Check,
+  Info,
+  RotateCcw,
+  Cpu,
+  Globe,
+  Laptop,
+  AlertTriangle,
+  CornerDownLeft,
+} from 'lucide-vue-next';
+import {
+  ENGINE_META,
+  probeGhciHealth,
+  getEffectiveEngine,
+  evaluateHaskell,
+  resetOfflineSession,
+  type GhciCommand,
+  type GhciEngineMode,
+  type GhciHealthStatus,
+  type GhciPreferredMode,
+} from '../services/ghciEngine';
+
+export interface IncomingGhciCode {
+  code: string;
+  label?: string;
+  nonce: number;
+}
+
+interface ReplEntry {
+  id: number;
+  code: string;
+  label?: string;
+  command: GhciCommand;
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+  inferredType?: string;
+  engine: GhciEngineMode;
+  ghcVersion?: string;
+  elapsedMs: number;
+  fallbackNotice?: string;
+}
+
+const props = defineProps<{
+  open: boolean;
+  incomingCode?: IncomingGhciCode | null;
+}>();
+
+const emit = defineEmits<{
+  (e: 'update:open', val: boolean): void;
+}>();
+
+const PRESET_CHIPS: { label: string; code: string; command?: GhciCommand }[] = [
+  { label: 'foldl (-) 0 [1..4]', code: 'foldl (-) 0 [1..4]' },
+  { label: 'take 6 (foldr (:) [] [1..])', code: 'take 6 (foldr (:) [] [1..])' },
+  { label: 'Just 5 >>= \\x -> Just (x * 2)', code: 'Just 5 >>= \\x -> Just (x * 2)' },
+  { label: '[(*2), (+10)] <*> [1,2,3]', code: '[(*2), (+10)] <*> [1, 2, 3]' },
+  { label: ':t foldr', code: ':t foldr', command: 'type' },
+  { label: ':t (>>=)', code: ':t (>>=)', command: 'type' },
+  { label: ':k Maybe', code: ':k Maybe', command: 'kind' },
+  { label: ':info Monad', code: ':info Monad', command: 'info' },
+];
+
+const health = ref<GhciHealthStatus>({
+  bridgeOnline: false,
+  detectedMode: 'builtin-offline',
+  localGhciAvailable: false,
+  checkedAt: 0,
+});
+const preferredMode = ref<GhciPreferredMode>('auto');
+const probing = ref(false);
+const running = ref(false);
+const expanded = ref(false);
+const showEngineGuide = ref(false);
+
+const editorCode = ref('foldl (-) 0 [1..4]');
+const sourceLabel = ref<string | undefined>(undefined);
+const entries = ref<ReplEntry[]>([]);
+const commandHistory = ref<string[]>([]);
+const historyCursor = ref(-1);
+const copiedId = ref<number | null>(null);
+
+const terminalBodyRef = ref<HTMLElement | null>(null);
+const editorTextareaRef = ref<HTMLTextAreaElement | null>(null);
+let nextEntryId = 1;
+
+const effectiveEngine = computed<GhciEngineMode>(() =>
+  getEffectiveEngine(health.value, preferredMode.value),
+);
+
+const activeEngineMeta = computed(() => ENGINE_META[effectiveEngine.value]);
+
+const engineStatusTooltip = computed(() => {
+  if (effectiveEngine.value === 'local-ghci') {
+    return `已连接本地沙盒 GHCi${health.value.ghcVersion ? ` (GHC ${health.value.ghcVersion})` : ''}，直接运行宿主机真实 ghci (-XSafe)。`;
+  }
+  if (effectiveEngine.value === 'haskell-playground') {
+    return `已连接本地桥接服务，转发至官方 play.haskell.org (GHC ${health.value.ghcVersion ?? '9.x'})。若离线或限流将自动回退离线引擎。`;
+  }
+  return '当前为内置零依赖离线求值与类型推导引擎。如需启用本地真实 GHCi 或官方 Playground 桥接，请在项目目录运行：npm run dev:ghci（或 npm run dev:full）。';
+});
+
+const refreshHealth = async () => {
+  probing.value = true;
+  try {
+    health.value = await probeGhciHealth(1200);
+  } finally {
+    probing.value = false;
+  }
+};
+
+const scrollTerminalToBottom = async () => {
+  await nextTick();
+  if (terminalBodyRef.value) {
+    terminalBodyRef.value.scrollTop = terminalBodyRef.value.scrollHeight;
+  }
+};
+
+const runCode = async (overrideCommand?: GhciCommand, overrideCode?: string, overrideLabel?: string) => {
+  const raw = (overrideCode ?? editorCode.value).trim();
+  if (!raw || running.value) return;
+
+  const trimmedCmd: GhciCommand =
+    overrideCommand ??
+    (/^:(?:type|t)\s+/i.test(raw)
+      ? 'type'
+      : /^:(?:kind|k)\s+/i.test(raw)
+        ? 'kind'
+        : /^:(?:info|i)\s+/i.test(raw)
+          ? 'info'
+          : 'eval');
+
+  const displayCode =
+    overrideCommand === 'type' && !/^:(?:type|t)\s+/i.test(raw) ? `:t ${raw}` : raw;
+
+  running.value = true;
+  try {
+    const res = await evaluateHaskell(raw, {
+      command: overrideCommand ?? 'eval',
+      preferredMode: preferredMode.value,
+      health: health.value,
+    });
+
+    entries.value.push({
+      id: nextEntryId++,
+      code: displayCode,
+      label: overrideLabel ?? sourceLabel.value,
+      command: trimmedCmd,
+      ok: res.ok,
+      stdout: res.stdout,
+      stderr: res.stderr,
+      inferredType: res.inferredType,
+      engine: res.engine,
+      ghcVersion: res.ghcVersion,
+      elapsedMs: res.elapsedMs,
+      fallbackNotice: res.fallbackNotice,
+    });
+
+    if (commandHistory.value[commandHistory.value.length - 1] !== raw) {
+      commandHistory.value.push(raw);
+    }
+    historyCursor.value = commandHistory.value.length;
+    sourceLabel.value = undefined;
+    await scrollTerminalToBottom();
+  } finally {
+    running.value = false;
+  }
+};
+
+const handleTypeCheck = () => {
+  const raw = editorCode.value.trim();
+  if (!raw) return;
+  const cleaned = raw.replace(/^:(?:type|t|kind|k|info|i)\s+/i, '').trim();
+  void runCode('type', cleaned);
+};
+
+const handlePresetClick = (preset: { label: string; code: string; command?: GhciCommand }) => {
+  editorCode.value = preset.code;
+  sourceLabel.value = '快捷示例';
+  void runCode(preset.command, preset.code, '快捷示例');
+};
+
+const handleClearTerminal = () => {
+  entries.value = [];
+};
+
+const handleResetSession = () => {
+  resetOfflineSession();
+  entries.value.push({
+    id: nextEntryId++,
+    code: ':reset',
+    command: 'eval',
+    ok: true,
+    stdout: '已重置离线会话环境与 let 绑定。',
+    stderr: '',
+    engine: 'builtin-offline',
+    elapsedMs: 0,
+  });
+  void scrollTerminalToBottom();
+};
+
+const handleCopyOutput = async (entry: ReplEntry) => {
+  const text = [entry.stdout, entry.stderr].filter(Boolean).join('\n');
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedId.value = entry.id;
+    globalThis.setTimeout(() => {
+      if (copiedId.value === entry.id) copiedId.value = null;
+    }, 1500);
+  } catch {
+    // Ignore clipboard restrictions
+  }
+};
+
+const handleEditorKeydown = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    if (e.shiftKey) {
+      handleTypeCheck();
+    } else {
+      void runCode();
+    }
+    return;
+  }
+
+  // History navigation when editor is single-line
+  if (!editorCode.value.includes('\n') && commandHistory.value.length > 0) {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (historyCursor.value > 0) {
+        historyCursor.value--;
+        editorCode.value = commandHistory.value[historyCursor.value] ?? '';
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (historyCursor.value < commandHistory.value.length - 1) {
+        historyCursor.value++;
+        editorCode.value = commandHistory.value[historyCursor.value] ?? '';
+      } else {
+        historyCursor.value = commandHistory.value.length;
+        editorCode.value = '';
+      }
+    }
+  }
+};
+
+const handleGlobalKeydown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && props.open) {
+    emit('update:open', false);
+  }
+};
+
+const closeDrawer = () => {
+  emit('update:open', false);
+};
+
+// Auto-load and run code dispatched from chapters, labs, or Hackage cards
+watch(
+  () => props.incomingCode?.nonce,
+  async (nonce) => {
+    if (!nonce || !props.incomingCode) return;
+    editorCode.value = props.incomingCode.code;
+    sourceLabel.value = props.incomingCode.label;
+    await nextTick();
+    await runCode(undefined, props.incomingCode.code, props.incomingCode.label);
+    editorTextareaRef.value?.focus();
+  },
+);
+
+watch(
+  () => props.open,
+  async (isOpen) => {
+    if (isOpen) {
+      await nextTick();
+      editorTextareaRef.value?.focus();
+      await scrollTerminalToBottom();
+    }
+  },
+);
+
+onMounted(() => {
+  void refreshHealth();
+  window.addEventListener('keydown', handleGlobalKeydown);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown);
+});
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="ghci-fade">
+      <div
+        v-if="open"
+        class="ghci-backdrop"
+        aria-hidden="true"
+        @click="closeDrawer"
+      />
+    </Transition>
+
+    <Transition name="ghci-slide">
+      <aside
+        v-if="open"
+        class="ghci-drawer"
+        :class="{ 'ghci-drawer--expanded': expanded }"
+        role="dialog"
+        aria-modal="false"
+        aria-label="GHCi 交互工作台"
+      >
+        <!-- Editorial Paper Top Chrome -->
+        <header class="ghci-header">
+          <div class="ghci-title-group">
+            <span class="ghci-logo-mark mono-num" aria-hidden="true">λ</span>
+            <div>
+              <h2 class="ghci-title">GHCi 交互工作台</h2>
+              <p class="ghci-subtitle">实时运行表达式、推导多态类型 (:t) 与查阅 Kind (:k)</p>
+            </div>
+          </div>
+
+          <div class="ghci-header-controls">
+            <button
+              type="button"
+              class="ghci-icon-btn"
+              :title="expanded ? '恢复侧栏宽度' : '加宽工作台'"
+              @click="expanded = !expanded"
+            >
+              <Minimize2 v-if="expanded" :size="16" />
+              <Maximize2 v-else :size="16" />
+            </button>
+            <button
+              type="button"
+              class="ghci-icon-btn"
+              title="关闭工作台 (Esc)"
+              @click="closeDrawer"
+            >
+              <X :size="17" />
+            </button>
+          </div>
+        </header>
+
+        <!-- Engine Status & Mode Switcher Bar -->
+        <div class="ghci-engine-bar">
+          <div class="ghci-status-left">
+            <button
+              type="button"
+              class="ghci-status-badge"
+              :class="`ghci-status-badge--${effectiveEngine}`"
+              :title="engineStatusTooltip"
+              @click="showEngineGuide = !showEngineGuide"
+            >
+              <span class="status-dot" aria-hidden="true" />
+              <Laptop v-if="effectiveEngine === 'local-ghci'" :size="13" />
+              <Globe v-else-if="effectiveEngine === 'haskell-playground'" :size="13" />
+              <Cpu v-else :size="13" />
+              <span class="status-label">{{ activeEngineMeta.shortLabel }}</span>
+              <span
+                v-if="health.ghcVersion && effectiveEngine !== 'builtin-offline'"
+                class="status-version mono-num"
+              >
+                GHC {{ health.ghcVersion }}
+              </span>
+              <Info :size="12" class="status-info-icon" />
+            </button>
+
+            <button
+              type="button"
+              class="ghci-probe-btn"
+              :disabled="probing"
+              title="重新探测本地 /api/ghci/health 桥接服务"
+              @click="refreshHealth"
+            >
+              <RefreshCw :size="13" :class="{ 'is-spinning': probing }" />
+              <span>{{ probing ? '探测中' : '重测' }}</span>
+            </button>
+          </div>
+
+          <label class="ghci-mode-select-wrap">
+            <span class="sr-only">选择 GHCi 执行引擎</span>
+            <select v-model="preferredMode" class="ghci-mode-select">
+              <option value="auto">自动路由 ({{ activeEngineMeta.shortLabel }})</option>
+              <option value="builtin-offline">内置离线引擎 (0ms)</option>
+              <option value="haskell-playground" :disabled="!health.bridgeOnline">
+                Haskell Playground{{ health.bridgeOnline ? '' : ' (需启动 dev:ghci)' }}
+              </option>
+              <option
+                value="local-ghci"
+                :disabled="!(health.bridgeOnline && health.localGhciAvailable)"
+              >
+                本地沙盒 GHCi{{ health.localGhciAvailable ? '' : ' (未检测到 ghci)' }}
+              </option>
+            </select>
+          </label>
+        </div>
+
+        <!-- Collapsible Engine Explanation & Startup Guide -->
+        <div v-if="showEngineGuide" class="ghci-guide-panel">
+          <p class="ghci-guide-desc">{{ engineStatusTooltip }}</p>
+          <div class="ghci-guide-tiers">
+            <div class="tier-row">
+              <span class="tier-tag mono-num">Tier 1</span>
+              <span>本地沙盒 GHCi（需本机安装 <code>ghc</code> + 运行 <code>npm run dev:ghci</code>）</span>
+            </div>
+            <div class="tier-row">
+              <span class="tier-tag mono-num">Tier 2</span>
+              <span>官方 Haskell Playground 真实 GHC 9.x（运行 <code>npm run dev:ghci</code> 自动桥接）</span>
+            </div>
+            <div class="tier-row">
+              <span class="tier-tag mono-num">Tier 3</span>
+              <span>浏览器零依赖离线求值与 Hindley-Milner 类型推导引擎（当前开箱即用）</span>
+            </div>
+          </div>
+          <p class="ghci-guide-cmd mono-num">
+            一键联启命令：<code>npm run dev:full</code>（前端 + 127.0.0.1:4177 桥接服务）
+          </p>
+        </div>
+
+        <!-- Quick-load Preset Chips -->
+        <div class="ghci-presets" aria-label="快捷示例表达式">
+          <span class="presets-caption">快捷载入</span>
+          <div class="presets-list">
+            <button
+              v-for="preset in PRESET_CHIPS"
+              :key="preset.label"
+              type="button"
+              class="preset-chip mono-num"
+              @click="handlePresetClick(preset)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Dark Slate Interactive REPL Terminal History -->
+        <div ref="terminalBodyRef" class="ghci-terminal" aria-live="polite">
+          <div class="terminal-banner">
+            <div class="banner-line">
+              <Terminal :size="14" class="banner-icon" />
+              <span>GHCi Interactive Session · {{ activeEngineMeta.label }}</span>
+            </div>
+            <p class="banner-hint">
+              支持惰性无限列表（如 <code>take 6 (foldr (:) [] [1..])</code>）、高阶函数、Monad、<code>:t</code>、<code>:k</code>、<code>:info</code> 与 <code>:help</code>。
+            </p>
+          </div>
+
+          <div v-if="entries.length === 0" class="terminal-empty">
+            <p class="mono-num">ghci&gt; <span class="empty-placeholder">点击上方快捷示例，或在下方输入表达式后按 Ctrl+Enter 运行</span></p>
+          </div>
+
+          <article
+            v-for="entry in entries"
+            :key="entry.id"
+            class="repl-entry"
+            :class="{ 'repl-entry--error': !entry.ok }"
+          >
+            <div class="repl-input-row">
+              <div class="repl-prompt-line mono-num">
+                <span class="prompt-prefix">ghci&gt;</span>
+                <pre class="prompt-code">{{ entry.code }}</pre>
+              </div>
+              <div class="repl-meta-right">
+                <span v-if="entry.label" class="entry-source-pill">{{ entry.label }}</span>
+                <button
+                  type="button"
+                  class="entry-action-btn"
+                  title="重新执行此表达式"
+                  @click="runCode(entry.command, entry.code, entry.label)"
+                >
+                  <Play :size="11" />
+                </button>
+                <button
+                  type="button"
+                  class="entry-action-btn"
+                  title="复制输出结果"
+                  @click="handleCopyOutput(entry)"
+                >
+                  <Check v-if="copiedId === entry.id" :size="11" />
+                  <Copy v-else :size="11" />
+                </button>
+              </div>
+            </div>
+
+            <div v-if="entry.fallbackNotice" class="repl-fallback-notice">
+              <AlertTriangle :size="12" />
+              <span>{{ entry.fallbackNotice }}</span>
+            </div>
+
+            <pre v-if="entry.stdout" class="repl-output mono-num">{{ entry.stdout }}</pre>
+            <pre v-if="entry.stderr" class="repl-error mono-num">{{ entry.stderr }}</pre>
+            <p
+              v-if="entry.ok && !entry.stdout && !entry.stderr"
+              class="repl-empty-output mono-num"
+            >
+              （已执行，无标准输出）
+            </p>
+
+            <div class="repl-footer mono-num">
+              <span
+                v-if="entry.ok && entry.inferredType && entry.command === 'eval'"
+                class="repl-type-pill"
+              >
+                :: {{ entry.inferredType }}
+              </span>
+              <span class="repl-timing">
+                {{ ENGINE_META[entry.engine].shortLabel }}
+                <template v-if="entry.ghcVersion"> · GHC {{ entry.ghcVersion }}</template>
+                · {{ entry.elapsedMs }} ms
+              </span>
+            </div>
+          </article>
+
+          <div v-if="running" class="terminal-running mono-num">
+            <RefreshCw :size="13" class="is-spinning" />
+            <span>正在求值与类型检查...</span>
+          </div>
+        </div>
+
+        <!-- Multi-line Code Editor + Action Controls -->
+        <div class="ghci-editor-area">
+          <div class="editor-label-row">
+            <span class="editor-prompt-tag mono-num">
+              <CornerDownLeft :size="12" />
+              <span>ghci&gt; 表达式 / 多行定义</span>
+            </span>
+            <span v-if="sourceLabel" class="editor-incoming-badge">
+              来源：{{ sourceLabel }}
+            </span>
+            <span class="editor-shortcut-hint mono-num">Ctrl+Enter 运行 · Shift+Ctrl+Enter 检查 :t</span>
+          </div>
+
+          <textarea
+            ref="editorTextareaRef"
+            v-model="editorCode"
+            class="ghci-textarea mono-num"
+            rows="3"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            placeholder="输入 Haskell 表达式、多行 let/main 定义，或 :t / :k / :info 命令..."
+            @keydown="handleEditorKeydown"
+          />
+
+          <div class="editor-actions">
+            <div class="actions-primary">
+              <button
+                type="button"
+                class="ghci-btn-run"
+                :disabled="running || !editorCode.trim()"
+                @click="runCode()"
+              >
+                <Play :size="14" />
+                <span>运行 (Ctrl+Enter)</span>
+              </button>
+
+              <button
+                type="button"
+                class="ghci-btn-type"
+                :disabled="running || !editorCode.trim()"
+                @click="handleTypeCheck"
+              >
+                <Code2 :size="14" />
+                <span>检查类型 (:t)</span>
+              </button>
+            </div>
+
+            <div class="actions-secondary">
+              <button
+                type="button"
+                class="ghci-btn-ghost"
+                title="重置离线会话中的 let 变量绑定"
+                @click="handleResetSession"
+              >
+                <RotateCcw :size="13" />
+                <span>重置</span>
+              </button>
+              <button
+                type="button"
+                class="ghci-btn-ghost"
+                @click="handleClearTerminal"
+              >
+                <Trash2 :size="13" />
+                <span>清空终端</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </Transition>
+  </Teleport>
+</template>
+
+<style scoped>
+.ghci-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(24, 26, 31, 0.28);
+  backdrop-filter: blur(2px);
+}
+
+.ghci-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 100;
+  width: min(600px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas, #f7f5f0);
+  color: var(--ink-primary, #181a1f);
+  border-left: 1px solid var(--border-strong, rgba(24, 26, 31, 0.22));
+  box-shadow: var(--shadow-float, 0 22px 48px -22px rgba(24, 26, 31, 0.24));
+  transition: width 0.24s var(--ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1));
+}
+
+.ghci-drawer--expanded {
+  width: min(860px, 96vw);
+}
+
+/* Header */
+.ghci-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.15rem;
+  background: var(--bg-surface, #ffffff);
+  border-bottom: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.1));
+}
+
+.ghci-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.ghci-logo-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-code, #1b1e24);
+  color: var(--ink-code, #e6eaf0);
+  font-size: 1rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ghci-title {
+  margin: 0;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink-primary, #181a1f);
+}
+
+.ghci-subtitle {
+  margin: 0.1rem 0 0;
+  font-size: 0.76rem;
+  color: var(--ink-secondary, #525866);
+}
+
+.ghci-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ghci-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.1));
+  background: var(--bg-canvas, #f7f5f0);
+  color: var(--ink-secondary, #525866);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.ghci-icon-btn:hover {
+  background: var(--bg-elevated, #efece5);
+  color: var(--ink-primary, #181a1f);
+  border-color: var(--border-strong, rgba(24, 26, 31, 0.22));
+}
+
+/* Engine Status Bar */
+.ghci-engine-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 1.15rem;
+  background: var(--bg-elevated, #efece5);
+  border-bottom: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.1));
+}
+
+.ghci-status-left {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ghci-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.28rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.12));
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-primary, #181a1f);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.ghci-status-badge:hover {
+  border-color: var(--border-strong, rgba(24, 26, 31, 0.25));
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--semantic-ok, #266a4a);
+}
+
+.ghci-status-badge--local-ghci .status-dot {
+  background: var(--semantic-ok, #266a4a);
+}
+
+.ghci-status-badge--haskell-playground .status-dot {
+  background: var(--semantic-info, #2d5a88);
+}
+
+.ghci-status-badge--builtin-offline .status-dot {
+  background: var(--accent, #1e5a50);
+}
+
+.status-version {
+  font-size: 0.7rem;
+  color: var(--ink-secondary, #525866);
+  padding-left: 0.2rem;
+  border-left: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.12));
+}
+
+.status-info-icon {
+  color: var(--ink-muted, #7c8290);
+}
+
+.ghci-probe-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.26rem 0.5rem;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.12));
+  background: transparent;
+  color: var(--ink-secondary, #525866);
+  font-size: 0.73rem;
+  cursor: pointer;
+}
+
+.ghci-probe-btn:hover:not(:disabled) {
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-primary, #181a1f);
+}
+
+.ghci-probe-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.ghci-mode-select {
+  height: 28px;
+  padding: 0 0.55rem;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.15));
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-primary, #181a1f);
+  font-size: 0.75rem;
+  font-family: var(--font-sans, sans-serif);
+  cursor: pointer;
+}
+
+/* Engine Guide Popover Panel */
+.ghci-guide-panel {
+  padding: 0.75rem 1.15rem;
+  background: var(--bg-surface, #ffffff);
+  border-bottom: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.1));
+  font-size: 0.78rem;
+  color: var(--ink-secondary, #525866);
+}
+
+.ghci-guide-desc {
+  margin: 0 0 0.5rem;
+  color: var(--ink-primary, #181a1f);
+  line-height: 1.5;
+}
+
+.ghci-guide-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.5rem;
+}
+
+.tier-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  line-height: 1.45;
+}
+
+.tier-tag {
+  display: inline-block;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  background: var(--accent-soft, rgba(30, 90, 80, 0.1));
+  color: var(--accent, #1e5a50);
+  font-size: 0.68rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ghci-guide-cmd {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-elevated, #efece5);
+  color: var(--ink-primary, #181a1f);
+  font-size: 0.73rem;
+}
+
+/* Preset Chips */
+.ghci-presets {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1.15rem;
+  background: var(--bg-canvas, #f7f5f0);
+  border-bottom: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.1));
+  overflow-x: auto;
+}
+
+.presets-caption {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-muted, #7c8290);
+  white-space: nowrap;
+}
+
+.presets-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.preset-chip {
+  padding: 0.22rem 0.52rem;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.14));
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-primary, #181a1f);
+  font-size: 0.72rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.preset-chip:hover {
+  border-color: var(--accent, #1e5a50);
+  background: var(--accent-soft, rgba(30, 90, 80, 0.1));
+  color: var(--accent, #1e5a50);
+}
+
+/* Dark Slate Terminal Output */
+.ghci-terminal {
+  flex: 1;
+  min-height: 200px;
+  overflow-y: auto;
+  padding: 0.9rem 1.15rem;
+  background: var(--bg-code, #1b1e24);
+  color: var(--ink-code, #e6eaf0);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.terminal-banner {
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-sm, 6px);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(230, 234, 240, 0.1);
+}
+
+.banner-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #a8d5cb;
+}
+
+.banner-icon {
+  flex-shrink: 0;
+}
+
+.banner-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.74rem;
+  color: rgba(230, 234, 240, 0.72);
+  line-height: 1.5;
+}
+
+.banner-hint code {
+  color: #e6eaf0;
+  background: rgba(255, 255, 255, 0.07);
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+}
+
+.terminal-empty {
+  padding: 0.6rem 0.25rem;
+  font-size: 0.8rem;
+  color: rgba(230, 234, 240, 0.6);
+}
+
+.empty-placeholder {
+  color: rgba(230, 234, 240, 0.48);
+  font-family: var(--font-sans, sans-serif);
+  font-size: 0.78rem;
+}
+
+.repl-entry {
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-sm, 6px);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(230, 234, 240, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.repl-entry--error {
+  border-color: rgba(234, 114, 114, 0.35);
+  background: rgba(166, 52, 52, 0.12);
+}
+
+.repl-input-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.repl-prompt-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.prompt-prefix {
+  color: #6ec4b2;
+  font-size: 0.8rem;
+  font-weight: 600;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.prompt-code {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8rem;
+  color: #f3f6fa;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
+.repl-meta-right {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.entry-source-pill {
+  padding: 0.08rem 0.4rem;
+  border-radius: 4px;
+  background: rgba(110, 196, 178, 0.16);
+  color: #a8d5cb;
+  font-size: 0.68rem;
+}
+
+.entry-action-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid rgba(230, 234, 240, 0.14);
+  background: transparent;
+  color: rgba(230, 234, 240, 0.65);
+  cursor: pointer;
+}
+
+.entry-action-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.repl-fallback-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.5rem;
+  border-radius: 4px;
+  background: rgba(168, 87, 34, 0.22);
+  color: #f3c49f;
+  font-size: 0.72rem;
+}
+
+.repl-output {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.24);
+  color: #e6eaf0;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.repl-error {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #f6b0b0;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.repl-empty-output {
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(230, 234, 240, 0.56);
+  font-size: 0.76rem;
+  font-style: italic;
+}
+
+.repl-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  color: rgba(230, 234, 240, 0.56);
+}
+
+.repl-type-pill {
+  color: #9dc2e6;
+  background: rgba(45, 90, 136, 0.26);
+  padding: 0.08rem 0.45rem;
+  border-radius: 4px;
+}
+
+.repl-timing {
+  margin-left: auto;
+}
+
+.terminal-running {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  color: #a8d5cb;
+  padding: 0.3rem 0.2rem;
+}
+
+/* Editor Area */
+.ghci-editor-area {
+  padding: 0.85rem 1.15rem 1rem;
+  background: var(--bg-surface, #ffffff);
+  border-top: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.12));
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.editor-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.73rem;
+}
+
+.editor-prompt-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 600;
+  color: var(--accent, #1e5a50);
+}
+
+.editor-incoming-badge {
+  padding: 0.08rem 0.45rem;
+  border-radius: 4px;
+  background: var(--accent-soft, rgba(30, 90, 80, 0.1));
+  color: var(--accent, #1e5a50);
+  font-size: 0.71rem;
+  font-weight: 600;
+}
+
+.editor-shortcut-hint {
+  color: var(--ink-muted, #7c8290);
+  font-size: 0.7rem;
+}
+
+.ghci-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 76px;
+  max-height: 220px;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-strong, rgba(24, 26, 31, 0.22));
+  background: var(--bg-code, #1b1e24);
+  color: var(--ink-code, #e6eaf0);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.84rem;
+  line-height: 1.55;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ghci-textarea:focus {
+  border-color: var(--accent, #1e5a50);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(30, 90, 80, 0.14));
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.actions-primary,
+.actions-secondary {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ghci-btn-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.48rem 0.9rem;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--accent, #1e5a50);
+  background: var(--accent, #1e5a50);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.ghci-btn-run:hover:not(:disabled) {
+  background: var(--accent-hover, #16443c);
+}
+
+.ghci-btn-run:disabled,
+.ghci-btn-type:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ghci-btn-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.48rem 0.78rem;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-strong, rgba(24, 26, 31, 0.22));
+  background: var(--bg-canvas, #f7f5f0);
+  color: var(--ink-primary, #181a1f);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ghci-btn-type:hover:not(:disabled) {
+  background: var(--bg-elevated, #efece5);
+  border-color: var(--accent, #1e5a50);
+  color: var(--accent, #1e5a50);
+}
+
+.ghci-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.42rem 0.62rem;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary, #525866);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.ghci-btn-ghost:hover {
+  background: var(--bg-elevated, #efece5);
+  color: var(--ink-primary, #181a1f);
+}
+
+.mono-num {
+  font-family: var(--font-mono, monospace);
+}
+
+.is-spinning {
+  animation: ghci-spin 0.9s linear infinite;
+}
+
+@keyframes ghci-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Transitions */
+.ghci-fade-enter-active,
+.ghci-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.ghci-fade-enter-from,
+.ghci-fade-leave-to {
+  opacity: 0;
+}
+
+.ghci-slide-enter-active,
+.ghci-slide-leave-active {
+  transition: transform 0.26s var(--ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1));
+}
+
+.ghci-slide-enter-from,
+.ghci-slide-leave-to {
+  transform: translateX(100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghci-drawer,
+  .ghci-fade-enter-active,
+  .ghci-fade-leave-active,
+  .ghci-slide-enter-active,
+  .ghci-slide-leave-active,
+  .is-spinning {
+    transition: none;
+    animation: none;
+  }
+}
+</style>

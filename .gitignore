@@ -1,0 +1,12 @@
+node_modules/
+.venv/
+dist/
+media/
+manim_scenes/media/
+manim_scenes/__pycache__/
+__pycache__/
+FIX_P0_BRIEF.md
+*.log
+.env
+.env.*
+.vercel/
