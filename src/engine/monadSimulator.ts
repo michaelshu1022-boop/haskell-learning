@@ -1597,7 +1597,7 @@ export function simulateStateStack(
             status: st.error ? 'warn' : 'ok',
             explanation: st.error
               ? st.error
-              : `State 的 (>>=) 隐式将前一步新栈 [${st.stackBefore.join(', ')}] 传入 ${st.haskellOp}，产出 (${st.returnedVal}, [${st.stackAfter.join(', ')}])，彻底消除手动传参 s0, s1, s2！`,
+              : `State 的 (>>=) 隐式将前一步新栈 [${st.stackBefore.join(', ')}] 传入 ${st.haskellOp}，产出 (${st.returnedVal}, [${st.stackAfter.join(', ')}])，省去手动传参 s0, s1, s2。`,
           };
         });
 
@@ -1948,7 +1948,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         ? 'badBind Nothing _ = Just 0; badBind (Just x) k = fmap (+1) (k x)'
         : undefined,
       brokenReason: brokenMode
-        ? '破坏点：每次 badBind 都在结果上注入 +1，而 g 会将数字乘 2 —— 加 1 发生在乘 2 之前还是之后导致结合律彻底崩塌！'
+        ? '破坏点：每次 badBind 都在结果上注入 +1，而 g 会将数字乘 2 —— 加 1 发生在乘 2 之前还是之后导致结合律失效。'
         : undefined,
       lhsExpr: `(${fmtMaybe(m)} >>= f) >>= g`,
       rhsExpr: `${fmtMaybe(m)} >>= (\\x -> f x >>= g)`,

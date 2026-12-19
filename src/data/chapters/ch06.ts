@@ -6,19 +6,19 @@ export const ch06: Chapter = {
   partNumber: '第 06 章',
   lyahTitle: 'Higher Order Functions',
   title: '高阶函数',
-  subtitle: '柯里化、Map / Filter、Lambda、Fold 归约与函数组合管道',
+  subtitle: '柯里化、部分应用、Lambda、Fold 归约与函数组合',
   stage: 'functions-types',
   stageLabel: '第二阶段 · 类型与函数构造',
   difficulty: '核心难点',
   readingMinutes: 26,
   summary:
-    '在 Haskell 中，函数是一等公民：它们既可以作为参数传入另一个函数，也可以作为返回值被动态构造出来。本章以柯里化为起点，系统解剖 map、filter、zipWith、Lambda 与整个 Fold / Scan 归约家族，深入揭示 foldl Thunk 空间泄漏与 foldl\' 严格归约的运行机理，并最终用 ($) 与 (.) 写出精炼的 Point-free 函数管道。',
+    '刚从命令式循环转向函数式递归时，很容易陷入重复手写列表遍历模板，或误用惰性 foldl 引发内存泄漏。学完本章后，你可以熟练运用柯里化、map/filter/zipWith、Lambda 与 ($) / (.) 组合构建声明式数据管道，并能根据短路需求与内存模型在 foldr、foldl\' 与 scanl 之间做出正确选择。',
   epigraph: {
-    quote: '在 Haskell 里，所有函数本质上都只接收一个参数；所谓多参数函数，不过是一串精妙嵌套的柯里化函数。',
+    quote: '在 Haskell 里，所有函数本质上都只接收一个参数；所谓多参数函数，实际上是一串逐层嵌套的柯里化函数。',
     source: 'Learn You a Haskell for Great Good! · Ch.6',
   },
   learningGoals: [
-    '彻底理解柯里化（Currying）与右结合箭头 a -> b -> c 的等价结构，熟练使用部分应用与中缀截断（Sections）',
+    '准确理解柯里化（Currying）与右结合箭头 a -> b -> c 的等价结构，熟练使用部分应用与中缀截断（Sections）',
     '掌握 zipWith、flip、map、filter 等高阶组合子，能用纯函数管道解决 Collatz 序列等经典问题',
     '准确区分 foldl、foldr、foldl\'、foldl1/foldr1 与 scanl/scanr 的参数顺序、结合方向、短路能力与内存模型',
     '理解 foldl 引发 Thunk 空间泄漏的根源，养成在数值严格累加场景使用 foldl\' 的工程习惯',
@@ -48,7 +48,7 @@ export const ch06: Chapter = {
       content: [
         '在大多数命令式语言里，一个接收两个参数的函数就像一台必须同时投入两枚硬币才能启动的机器；只投一枚硬币立刻会触发编译错误或运行期参数缺失异常。而在 Haskell 中，表面上接收多个参数的函数，实际上全部是柯里化函数（Curried Functions）——它们每次只接收一个参数，然后返回一个新的函数去接收下一个参数。',
         '这一设计直接刻在类型系统的语法规则里：类型箭头 (->) 是右结合的，因此 max :: Ord a => a -> a -> a 与 max :: Ord a => a -> (a -> a) 完全等价；而函数应用（空格）则是左结合的，所以 max 4 5 实际上意味着 (max 4) 5。当你只写 max 4 时，Haskell 并不是「少传了参数」，而是合法地求值出了一个类型为 (Ord a, Num a) => a -> a 的新函数——它的唯一职责就是把输入与 4 比较并取较大者。',
-        '把参数只喂一部分的做法称为部分应用（Partial Application）。它让我们可以随时从通用函数「现场裁剪」出专用小函数，无需像 Java 那样编写工厂类或适配器。对中缀运算符而言，部分应用还有一种极为优雅的写法叫中缀截断（Sections）：用括号把运算符和它某一侧的参数括起来，例如 (/10) 表示「除以 10」，(`elem` [\'A\'..\'Z\']) 表示「是否是大写字母」。',
+        '把参数只喂一部分的做法称为部分应用（Partial Application）。它让我们可以随时从通用函数「现场裁剪」出专用小函数，无需像 Java 那样编写工厂类或适配器。对中缀运算符而言，部分应用还有一种简洁的写法叫中缀截断（Sections）：用括号把运算符和它某一侧的参数括起来，例如 (/10) 表示「除以 10」，(`elem` [\'A\'..\'Z\']) 表示「是否是大写字母」。',
       ],
       imperativeContrast: {
         title: '从工厂函数到自然部分应用',
@@ -96,7 +96,7 @@ divideByTen  = (/10)`,
       pitfall: {
         title: '减号截断 (-4) 的词法陷阱',
         body: '对于几乎所有中缀运算符，(+4)、(*2)、(/10) 都是合法的右截断函数；唯有减号例外：Haskell 语法把 (-4) 解析为负数字面量 -4，而不是「减去 4 的函数」。若需要表达 \\x -> x - 4，必须使用标准库提供的 subtract 4。',
-        wrongCode: 'map (-4) [10, 20, 30]   -- 类型错误！(-4) 是数值而非函数',
+        wrongCode: 'map (-4) [10, 20, 30]   -- 类型错误：(-4) 是数值而非函数',
         rightCode: 'map (subtract 4) [10, 20, 30]  -- 结果: [6, 16, 26]',
       },
       code: {
@@ -104,6 +104,12 @@ divideByTen  = (/10)`,
         title: '部分应用与中缀截断实战',
         description: '利用部分应用 compare 100、中缀截断 (/10) 与 subtract 4 快速派生专用函数。',
         code: 'let multThree x y z = x * y * z; multWithNine = multThree 9 in (multWithNine 2 3, map (/10) [20, 50, 100], map (subtract 4) [10, 20, 30])',
+        displayCode: `let multThree x y z = x * y * z
+    multWithNine = multThree 9
+in ( multWithNine 2 3
+   , map (/10) [20, 50, 100]
+   , map (subtract 4) [10, 20, 30]
+   )`,
         typeQuery: 'compare 100',
         expectedOutput: '(54,[2.0,5.0,10.0],[6,16,26])',
       },
@@ -113,10 +119,10 @@ divideByTen  = (/10)`,
       heading: '高阶工具箱：zipWith、flip、map、filter 与 Collatz 链',
       lead: '当递归模板反复出现时，把它抽象成接收「策略函数」的高阶组合子，而不是每次重写一遍循环骨架。',
       content: [
-        '第五章我们手写了大量列表递归函数，你可能已经察觉到某种惊人的相似性：遍历列表、对头部做点事情、再对尾部递归。高阶函数的真正威力，在于把「遍历结构」与「元素操作」彻底解耦。以 zipWith 为例，它的签名是 (a -> b -> c) -> [a] -> [b] -> [c]：你只需传入任意二元组合函数（如 (+)、max、(*) 甚至 (++)），它就能把两条列表按位拉链式地合并成一条新列表。',
+        '第五章我们手写了大量列表递归函数，你可能已经察觉到某种高度相似的骨架：遍历列表、对头部做点事情、再对尾部递归。高阶函数的核心价值，在于把「遍历结构」与「元素操作」彼此解耦。以 zipWith 为例，它的签名是 (a -> b -> c) -> [a] -> [b] -> [c]：你只需传入任意二元组合函数（如 (+)、max、(*) 甚至 (++)），它就能把两条列表按位拉链式地合并成一条新列表。',
         '另一个小巧却高频的组合子是 flip :: (a -> b -> c) -> b -> a -> c，它把任意二元函数的前两个参数对调。当你想用部分应用固定一个函数的第二个参数，或者把参数顺序与现有管道对齐时，flip 能省去大量样板代码。例如 flip div 2 就是「整除 2」，flip zip [1,2,3] "abc" 则能把索引放进元组右侧。',
-        '最常用的高阶双子星自然是 map 与 filter：map :: (a -> b) -> [a] -> [b] 保持列表形状不变、逐元素变换；filter :: (a -> Bool) -> [a] -> [a] 按谓词保留元素。得益于 Haskell 的惰性求值，即便你对一个庞大的降序列表 [100000,99999..] 做 filter，只要外层只取 head，求值器会在找到第一个满足条件的数时立刻停机，绝不会白白计算其余元素。',
-        '让我们用《Haskell 趣学指南》最经典的案例检验这套工具箱：Collatz 序列（冰雹猜想）。规则很简单：对任意正整数 n，若 n == 1 则序列终止；若 n 为偶数则下一步为 n `div` 2；若 n 为奇数则下一步为 n * 3 + 1。我们要统计 1 到 100 之间，有多少个起点的 Collatz 链长度严格大于 15。只需写出单个起点的纯函数 chain，再把 map chain [1..100] 与 filter 串起来即可一气呵成。',
+        '日常使用频率最高的两个组合子是 map 与 filter：map :: (a -> b) -> [a] -> [b] 保持列表形状不变、逐元素变换；filter :: (a -> Bool) -> [a] -> [a] 按谓词保留元素。得益于 Haskell 的惰性求值，即便你对一个庞大的降序列表 [100000,99999..] 做 filter，只要外层只取 head，求值器会在找到第一个满足条件的数时立刻停机，绝不会白白计算其余元素。',
+        '让我们用《Haskell 趣学指南》中的经典案例来综合运用这些组合子：Collatz 序列（冰雹猜想）。规则很简单：对任意正整数 n，若 n == 1 则序列终止；若 n 为偶数则下一步为 n `div` 2；若 n 为奇数则下一步为 n * 3 + 1。我们要统计 1 到 100 之间，有多少个起点的 Collatz 链长度严格大于 15。只需写出单个起点的纯函数 chain，再把 map chain [1..100] 与 filter 串起来即可直接得出答案。',
       ],
       keyPoints: [
         '高阶函数通过参数化「行为」，把显式递归封装到经过验证的标准库组合子中',
@@ -128,6 +134,13 @@ divideByTen  = (/10)`,
         title: '自制 zipWith\' 与 flip\' 的高阶组合',
         description: '同一套 zipWith 骨架既能做向量相加、逐项取大，也能嵌套处理二维矩阵。',
         code: 'let zipWith\' _ [] _ = []; zipWith\' _ _ [] = []; zipWith\' f (x:xs) (y:ys) = f x y : zipWith\' f xs ys in (zipWith\' (+) [4,2,5,6] [2,6,2,3], zipWith\' max [6,3,2,1] [7,3,1,5], flip zip [1,2,3] "abc")',
+        displayCode: `let zipWith' _ [] _          = []
+    zipWith' _ _ []          = []
+    zipWith' f (x:xs) (y:ys) = f x y : zipWith' f xs ys
+in ( zipWith' (+) [4,2,5,6] [2,6,2,3]
+   , zipWith' max [6,3,2,1] [7,3,1,5]
+   , flip zip [1,2,3] "abc"
+   )`,
         typeQuery: 'zipWith',
         expectedOutput: '([6,8,7,9],[7,3,2,5],[(\'a\',1),(\'b\',2),(\'c\',3)])',
       },
@@ -137,6 +150,12 @@ divideByTen  = (/10)`,
           title: 'Collatz 冰雹序列：统计长度 > 15 的链条数',
           description: 'LYAH 第六章经典案例：先定义单条 chain，再用 map 与 filter 统计 1..100 中长度大于 15 的链数量。',
           code: 'let chain 1 = [1]; chain n | even n = n : chain (n `div` 2) | otherwise = n : chain (n * 3 + 1); isLong xs = length xs > 15 in (chain 13, length (filter isLong (map chain [1..100])))',
+          displayCode: `let chain 1 = [1]
+    chain n
+      | even n    = n : chain (n \`div\` 2)
+      | otherwise = n : chain (n * 3 + 1)
+    isLong xs = length xs > 15
+in (chain 13, length (filter isLong (map chain [1..100])))`,
           typeQuery: 'filter',
           expectedOutput: '([13,40,20,10,5,16,8,4,2,1],66)',
         },
@@ -156,8 +175,8 @@ divideByTen  = (/10)`,
       lead: '只用一次的小函数不必起名字；用一撇反斜杠 \\ 写下希腊字母 λ 的模样。',
       content: [
         '在上面的 Collatz 统计中，我们专门为 length xs > 15 取了个名字 isLong，但这个函数在整段程序里只出现了一次。遇到这种一次性回调逻辑时，Lambda（匿名函数）是最自然的选择。Haskell 用反斜杠 \\ 模拟 λ 符号，写作 \\xs -> length xs > 15，并且通常用圆括号括起来，以免它的作用域一路向右吞掉整行剩余表达式。',
-        'Lambda 不仅可以接收多个参数（如 \\a b -> (a * 30 + 3) / b），而且支持直接在参数位进行模式匹配。比如在 map (\\(a, b) -> a + b) [(1,2),(3,5),(6,3)] 中，Lambda 顺手把二元组拆成了 a 和 b。同时，Lambda 也是揭示柯里化本质的绝佳教学镜子：addThree x y z = x + y + z 与 addThree = \\x -> \\y -> \\z -> x + y + z 在语义上完全一致。',
-        '不过，使用 Lambda 时需要保持克制。很多初学者在刚学会 Lambda 后，会忍不住写出 map (\\x -> x + 3) [1,6,3,2] 这样多余的代码，其实部分应用 map (+3) [1,6,3,2] 既更简洁又更具声明式美感。另一个需要注意的限制是：Lambda 只允许写一个模式分支，如果模式匹配失败（例如对空列表匹配 \\(x:xs) -> x），没有第二条方程兜底，会直接触发运行期异常。',
+        'Lambda 不仅可以接收多个参数（如 \\a b -> (a * 30 + 3) / b），而且支持直接在参数位进行模式匹配。比如在 map (\\(a, b) -> a + b) [(1,2),(3,5),(6,3)] 中，Lambda 顺手把二元组拆成了 a 和 b。同时，Lambda 也是揭示柯里化本质的直观写照：addThree x y z = x + y + z 与 addThree = \\x -> \\y -> \\z -> x + y + z 在语义上完全一致。',
+        '不过，使用 Lambda 时需要保持克制。很多初学者在刚学会 Lambda 后，会忍不住写出 map (\\x -> x + 3) [1,6,3,2] 这样多余的代码，其实部分应用 map (+3) [1,6,3,2] 既更简洁又更直接。另一个需要注意的限制是：Lambda 只允许写一个模式分支，如果模式匹配失败（例如对空列表匹配 \\(x:xs) -> x），没有第二条方程兜底，会直接触发运行期异常。',
       ],
       keyPoints: [
         '语法：\\arg1 arg2 -> body，通常用圆括号界定范围，避免吞噬右侧表达式',
@@ -175,19 +194,22 @@ divideByTen  = (/10)`,
         title: 'Lambda 解构元组与多元 zipWith',
         description: '用 Lambda 直接解构二元组列表，以及作为 zipWith 的三参数匿名运算。',
         code: '(map (\\(a, b) -> a + b) [(1,2),(3,5),(6,3),(2,6)], zipWith (\\a b -> (a * 30 + 3) / b) [5,4,3,2,1] [1,2,3,4,5])',
+        displayCode: `( map (\\(a, b) -> a + b) [(1,2), (3,5), (6,3), (2,6)]
+, zipWith (\\a b -> (a * 30 + 3) / b) [5,4,3,2,1] [1,2,3,4,5]
+)`,
         typeQuery: '\\(a, b) -> a + b',
         expectedOutput: '([3,8,9,8],[153.0,61.5,31.0,15.75,6.6])',
       },
     },
     {
       id: 'fold-family-anatomy',
-      heading: 'Fold 家族深度解剖：foldl、foldr 与结构同态',
+      heading: 'Fold 家族解析：foldl、foldr 与结构同态',
       lead: '几乎所有把列表「压扁」成一个值（或重建成另一条列表）的递归模式，最终都归于 foldr 与 foldl。',
       content: [
-        '仔细审视第五章和本章的递归函数：sum、product、elem、reverse、map、filter，它们全都遵循同一种结构——空列表返回基准值 z，非空列表把当前元素与剩余部分的结果合并。Fold（折叠）正是把这种「归约递归」抽象出来的终极高阶机器。在现代 GHC 9.x（base 4.18+）中，foldr 与 foldl 的签名已泛化到 Foldable t 约束，当 t 为列表 [] 时，它们分别特化为 foldr :: (a -> b -> b) -> b -> [a] -> b 与 foldl :: (b -> a -> b) -> b -> [a] -> b。',
+        '仔细审视第五章和本章的递归函数：sum、product、elem、reverse、map、filter，它们全都遵循同一种结构——空列表返回基准值 z，非空列表把当前元素与剩余部分的结果合并。Fold（折叠）正是把这种「归约递归」抽象出来的通用高阶抽象。在现代 GHC 9.x（base 4.18+）中，foldr 与 foldl 的签名已泛化到 Foldable t 约束，当 t 为列表 [] 时，它们分别特化为 foldr :: (a -> b -> b) -> b -> [a] -> b 与 foldl :: (b -> a -> b) -> b -> [a] -> b。',
         '初学者最容易踩坑的是二元折叠函数的参数顺序：在 foldl（左折叠）中，累加器在左侧 (\\acc x -> ...)，每次从列表头部取出一个元素向左吸收；而在 foldr（右折叠）中，列表元素在左侧、累加器在右侧 (\\x acc -> ...)。记法非常直观——看字母 l / r 在单词哪一端，累加器 acc 就靠在参数列表的那一端（foldl 的 acc 在 left，foldr 的 acc 在 right）。',
-        '更深一层看，foldr 拥有优美的代数解释——结构同态（Catamorphism）。任何列表 [x1, x2, x3] 本质上都是由构造子 (:) 与空表 [] 搭成的右结合链表 x1 : (x2 : (x3 : []))。foldr f z 所做的事情，就是机械地把每一个 (:) 替换成函数 f，把末尾的 [] 替换成初始值 z，从而直接得到 f x1 (f x2 (f x3 z))！这一视角瞬间解释了为什么 foldr (:) [] xs 恒等于 xs，以及为什么 map f xs 可以优雅地写成 foldr (\\x acc -> f x : acc) [] xs（头部追加只需 O(1)，而若用 foldl 尾部拼接 (++) 则会退化为 O(n^2)）。',
-        '更重要的是，foldr 具备处理无限列表的能力！只要二元函数 f 在某些情况下不需要求值它的第二个参数（例如逻辑与 (&&) 遇到 False，或构造子 (:) 先吐出列表头部），foldr 就能直接短路或惰性地逐个产出元素，永远不必走到无限列表的尽头。相比之下，foldl 必须先一路遍历到列表末尾构造出最外层表达式，因此永远无法在无限列表上停机。',
+        '更深一层看，foldr 拥有清晰的代数解释——结构同态（Catamorphism）。任何列表 [x1, x2, x3] 本质上都是由构造子 (:) 与空表 [] 搭成的右结合链表 x1 : (x2 : (x3 : []))。foldr f z 所做的事情，就是机械地把每一个 (:) 替换成函数 f，把末尾的 [] 替换成初始值 z，从而直接得到 f x1 (f x2 (f x3 z))。这一视角直接解释了为什么 foldr (:) [] xs 恒等于 xs，以及为什么 map f xs 可以直接写成 foldr (\\x acc -> f x : acc) [] xs（头部追加只需 O(1)，而若用 foldl 尾部拼接 (++) 则会退化为 O(n^2)）。',
+        '更重要的是，foldr 具备处理无限列表的能力。只要二元函数 f 在某些情况下不需要求值它的第二个参数（例如逻辑与 (&&) 遇到 False，或构造子 (:) 先吐出列表头部），foldr 就能直接短路或惰性地逐个产出元素，永远不必走到无限列表的尽头。相比之下，foldl 必须先一路遍历到列表末尾构造出最外层表达式，因此永远无法在无限列表上停机。',
         '此外，标准库还提供了无需显式初始值的变体 foldl1 与 foldr1，它们默认把列表的首元素或末元素当作初始累加器（如 maximum\' = foldr1 max）。但它们属于偏函数（Partial Functions）：一旦传入空列表 [] 就会抛出运行期异常，因此只在能静态或逻辑上保证非空时使用。',
       ],
       derivation: {
@@ -207,12 +229,12 @@ divideByTen  = (/10)`,
           },
           {
             expression: '1 - (2 - 3)  ==>  1 - (-1)  ==>  2',
-            note: '右结合交替抵消得 2，截然不同！',
+            note: '右结合交替抵消得 2，与左结合结果完全不同',
           },
         ],
       },
       keyPoints: [
-        '参数顺序铁律：foldl 使用 (\\acc x -> ...)；foldr 使用 (\\x acc -> ...)',
+        '参数顺序规则：foldl 使用 (\\acc x -> ...)；foldr 使用 (\\x acc -> ...)',
         'foldr 是列表的结构同态：把 (:) 换为 f、把 [] 换为 z，天然支持短路与无限列表',
         '用折叠构造新列表时优先用 foldr + (:)，避免 foldl + (++) 造成 O(n^2) 退化',
         'foldl1 / foldr1 省去初始值，但遇到空列表 [] 会崩溃',
@@ -221,8 +243,13 @@ divideByTen  = (/10)`,
       code: {
         id: 'ch6-fold-compare',
         title: '左折叠 vs 右折叠与无限列表短路',
-        description: '验证减法在 foldl/foldr 下的差异、用 foldr 实现 map，以及 foldr (&&) 在无限列表上的瞬间短路。',
+        description: '验证减法在 foldl/foldr 下的差异、用 foldr 实现 map，以及 foldr (&&) 在无限列表上的立即短路。',
         code: '(foldl (-) 0 [1,2,3], foldr (-) 0 [1,2,3], foldr (\\x acc -> x * 2 : acc) [] [1,2,3,4], foldr (&&) True (False : repeat True))',
+        displayCode: `( foldl (-) 0 [1,2,3]
+, foldr (-) 0 [1,2,3]
+, foldr (\\x acc -> x * 2 : acc) [] [1,2,3,4]
+, foldr (&&) True (False : repeat True)
+)`,
         typeQuery: 'foldr',
         expectedOutput: '(-6,2,[2,4,6,8],False)',
       },
@@ -232,10 +259,10 @@ divideByTen  = (/10)`,
       heading: 'Thunk 空间泄漏、foldl\' 严格归约与 scanl / scanr 轨迹',
       lead: '为什么资深 Haskeller 总说「生产代码几乎永远不要用惰性 foldl」？',
       content: [
-        '看到 foldl (+) 0 [1..1000000] 时，你也许会以为它像 C 语言的 for 循环一样，用一个寄存器变量 sum 边遍历边累加，只占 O(1) 常数内存。然而在 Haskell 默认的惰性求值下，事实恰恰相反！foldl 在遍历列表时并不会真的把 0 + 1 算成 1，而是在堆内存中层层包裹出一个巨大的延迟求值链（Thunk）：((((0 + 1) + 2) + 3) + ... + 1000000)。直到整条列表遍历完毕、外部要求打印最终结果时，运行时系统才被迫一层层剥开这百万层 Thunk——不仅耗尽数十兆堆内存，还极易触发栈溢出（Stack Overflow）。这种现象正是 Haskell 中最著名的「空间泄漏」（Space Leak）。',
-        '解决办法是使用严格左折叠 foldl\'（注意末尾的撇号）。foldl\' 在每一步迭代进入下一元素之前，都会通过 seq 把新累加器强制归约到弱头部范式（WHNF，对 Int/Double 等基础数值即彻底算成具体数字），把堆上潜在的 Thunk 链当场压实为一个标量值，真正实现 O(1) 常数空间累加。值得一提的是，过去必须从 Data.List 或 Data.Foldable 显式导入 foldl\'，而自 GHC 9.10（base 4.20）起，Haskell 核心库委员会已正式将 foldl\' 加入 Prelude 默认导出！',
+        '看到 foldl (+) 0 [1..1000000] 时，你也许会以为它像 C 语言的 for 循环一样，用一个寄存器变量 sum 边遍历边累加，只占 O(1) 常数内存。然而在 Haskell 默认的惰性求值下，事实恰恰相反：foldl 在遍历列表时并不会真的把 0 + 1 算成 1，而是在堆内存中层层包裹出一个巨大的延迟求值链（Thunk）：((((0 + 1) + 2) + 3) + ... + 1000000)。直到整条列表遍历完毕、外部要求打印最终结果时，运行时系统才被迫一层层剥开这百万层 Thunk——不仅耗尽数十兆堆内存，还极易触发栈溢出（Stack Overflow）。这种现象正是 Haskell 中常见的「空间泄漏」（Space Leak）。',
+        '解决办法是使用严格左折叠 foldl\'（注意末尾的撇号）。foldl\' 在每一步迭代进入下一元素之前，都会通过 seq 把新累加器强制归约到弱头部范式（WHNF，对 Int/Double 等基础数值即完全算出具体数字），把堆上潜在的 Thunk 链当场压实为一个标量值，真正实现 O(1) 常数空间累加。值得一提的是，过去必须从 Data.List 或 Data.Foldable 显式导入 foldl\'，而自 GHC 9.10（base 4.20）起，Haskell 核心库委员会已正式将 foldl\' 加入 Prelude 默认导出。',
         '如果说 foldl / foldr 只交给你旅程终点的最终答案，那么 scanl 与 scanr 则是打开了黑盒的「飞行记录仪」：它们把折叠过程中每一步的中间累加器全都保留在结果列表里。scanl 的初始值在结果头部，末元素等于 foldl 的结果；scanr 的初始值在结果尾部，首元素等于 foldr 的结果。',
-        'scanl 在配合无限列表时格外迷人。来看原书的经典提问：所有自然数的平方根依次累加，需要多少项才能首次超过 1000？用 foldl 根本无法在无限列表 [1..] 上求解，而用 scanl1 (+) (map sqrt [1..]) 则会惰性地逐项吐出前缀和，再用 takeWhile (< 1000) 截断并计数加 1，一行代码便优雅得解。',
+        'scanl 在配合无限列表时非常实用。来看原书的经典提问：所有自然数的平方根依次累加，需要多少项才能首次超过 1000？用 foldl 根本无法在无限列表 [1..] 上求解，而用 scanl1 (+) (map sqrt [1..]) 则会惰性地逐项吐出前缀和，再用 takeWhile (< 1000) 截断并计数加 1，一行代码即可求得答案。',
       ],
       imperativeContrast: {
         title: '堆上 Thunk 堆积 vs 严格原地压实',
@@ -245,21 +272,21 @@ foldl (+) 0 [1, 2, 3, 4]
 => foldl (+) (0 + 1) [2, 3, 4]
 => foldl (+) ((0 + 1) + 2) [3, 4]
 => foldl (+) (((0 + 1) + 2) + 3) [4]
-=> ((((0 + 1) + 2) + 3) + 4)  -- O(n) 堆空间！`,
+=> ((((0 + 1) + 2) + 3) + 4)  -- O(n) 堆空间`,
         haskell: `-- foldl' 每步将累加器强制求值到 WHNF：
 foldl' (+) 0 [1, 2, 3, 4]
 => foldl' (+) 1 [2, 3, 4]
 => foldl' (+) 3 [3, 4]
 => foldl' (+) 6 [4]
-=> 10  -- O(1) 常数空间！`,
+=> 10  -- O(1) 常数空间`,
         insight:
           '口诀：需要惰性产出列表或短路时用 foldr；需要将整个结构严格归约为单个标量（如求和、计数、构建 Map）时用 foldl\'；几乎永远避开惰性 foldl。',
       },
       pitfall: {
-        title: '别用 filter (<1000) 去截断无限 scanl 列表！',
-        body: '求自然数平方根和首次超过 1000 时，必须用 takeWhile (<1000) 而非 filter (<1000)。因为 filter 在看到第一个 >= 1000 的数后，不知道后续无限流里还会不会再变小，会永远不停地向后检查直至死循环！',
-        wrongCode: 'length (filter (<1000) (scanl1 (+) (map sqrt [1..])))  -- 永不终止！',
-        rightCode: 'length (takeWhile (<1000) (scanl1 (+) (map sqrt [1..]))) + 1  -- 瞬间返回 131',
+        title: '不要用 filter (<1000) 去截断无限 scanl 列表',
+        body: '求自然数平方根和首次超过 1000 时，必须用 takeWhile (<1000) 而非 filter (<1000)。因为 filter 在看到第一个 >= 1000 的数后，不知道后续无限流里还会不会再变小，会一直向后检查导致永不终止。',
+        wrongCode: 'length (filter (<1000) (scanl1 (+) (map sqrt [1..])))  -- 永不终止',
+        rightCode: 'length (takeWhile (<1000) (scanl1 (+) (map sqrt [1..]))) + 1  -- 立即返回 131',
       },
       embedAnimation: 'fold-reduction',
       code: {
@@ -267,6 +294,11 @@ foldl' (+) 0 [1, 2, 3, 4]
         title: '严格 foldl\' 与 scanl 无限前缀和',
         description: '演示 foldl\' 严格求和、scanl/scanr 中间轨迹，以及 LYAH 经典问题「自然数平方根累加超 1000 需要多少项」。',
         code: '(foldl\' (+) 0 [1..100], scanl (+) 0 [3,5,2,1], scanr (+) 0 [3,5,2,1], length (takeWhile (<1000) (scanl (+) 0 (map sqrt [1..]))))',
+        displayCode: `( foldl' (+) 0 [1..100]
+, scanl (+) 0 [3,5,2,1]
+, scanr (+) 0 [3,5,2,1]
+, length (takeWhile (<1000) (scanl (+) 0 (map sqrt [1..])))
+)`,
         typeQuery: "foldl'",
         expectedOutput: '(5050,[0,3,8,10,11],[11,8,3,1,0],131)',
       },
@@ -274,12 +306,12 @@ foldl' (+) 0 [1, 2, 3, 4]
     {
       id: 'apply-and-composition',
       heading: '($) 函数应用运算符与 (.) 函数组合（Point-free 风格）',
-      lead: '把层层嵌套的括号拆成流畅的右向左数据流水线，让函数本身像乐高一样自由拼接。',
+      lead: '如何消除层层嵌套的右括号，把多步数据变换改写成自右向左的清晰流水线？',
       content: [
-        '写多了嵌套的高阶表达式后，代码里很快就会长出一串恼人的右括号：sum (filter (> 10) (map (*2) [2..10]))。Haskell 引入了一个看似平凡却极为神奇的运算符 ($) :: (a -> b) -> a -> b，它的定义极其朴素：f $ x = f x。那它和普通空格有什么区别？秘密在于优先级与结合性：普通空格拥有最高优先级（10）且左结合，而 ($) 拥有最低优先级（infixr 0 $）且右结合！这意味着 ($) 就像一扇隐形的左括号，一直延伸到表达式的最右端才自动闭合。于是上面的表达式立刻简化为 sum $ filter (> 10) $ map (*2) [2..10]。',
-        '不仅如此，既然 ($) 本身是一个一等函数，它还可以把「喂入参数」本身当成操作来映射。例如 map ($ 3) [(4+), (10*), (^2), sqrt] 会把数字 3 依次送进列表里的四个函数，一次性产出四个计算结果！',
-        '与 ($) 珠联璧合的是数学课上早已熟悉的函数组合运算符 (.) :: (b -> c) -> (a -> b) -> a -> c，定义为 (f . g) x = f (g x)。当你只需要把几个一元函数首尾相接、构造出一个全新函数时，(.) 能让你彻底省去中间形参变量——这种不显式写出输入参数的编程风格被称为 Point-free（无点风格，这里的 Point 指代数学上的参数点，而非点号本身）。',
-        '例如，将 fn x = ceiling (negate (tan (cos (max 50 x)))) 改写为 fn = ceiling . negate . tan . cos . max 50，不仅消灭了所有括号与重复提及的 x，而且把整个计算流程清晰地读作一条自右向左的变换管道。在多参数场景下，也可以配合 ($) 与 (.) 写出极具可读性的表达式，例如计算所有小于 10000 的奇数平方和：sum . takeWhile (<10000) . filter odd . map (^2) $ [1..]。',
+        '写多了嵌套的高阶表达式后，代码里很快就会长出一串恼人的右括号：sum (filter (> 10) (map (*2) [2..10]))。Haskell 引入了一个定义朴素却十分实用的运算符 ($) :: (a -> b) -> a -> b，它的定义只有一行：f $ x = f x。它和普通空格的区别在于优先级与结合性：普通空格拥有最高优先级（10）且左结合，而 ($) 拥有最低优先级（infixr 0 $）且右结合。这意味着 ($) 就像一扇隐形的左括号，一直延伸到表达式的最右端才自动闭合。于是上面的表达式立刻简化为 sum $ filter (> 10) $ map (*2) [2..10]。',
+        '不仅如此，既然 ($) 本身是一个一等函数，它还可以把「喂入参数」本身当成操作来映射。例如 map ($ 3) [(4+), (10*), (^2), sqrt] 会把数字 3 依次送进列表里的四个函数，一次性产出四个计算结果。',
+        '常与 ($) 配合使用的是数学课上早已熟悉的函数组合运算符 (.) :: (b -> c) -> (a -> b) -> a -> c，定义为 (f . g) x = f (g x)。当你只需要把几个一元函数首尾相接、构造出一个全新函数时，(.) 能让你省去中间形参变量——这种不显式写出输入参数的编程风格被称为 Point-free（无点风格，这里的 Point 指代数学上的参数点，而非点号本身）。',
+        '例如，将 fn x = ceiling (negate (tan (cos (max 50 x)))) 改写为 fn = ceiling . negate . tan . cos . max 50，不仅消灭了所有括号与重复提及的 x，而且把整个计算流程清晰地读作一条自右向左的变换管道。在多参数场景下，也可以配合 ($) 与 (.) 写出清晰易读的表达式，例如计算所有小于 10000 的奇数平方和：sum . takeWhile (<10000) . filter odd . map (^2) $ [1..]。',
       ],
       embedReduction: 'currying-compose',
       derivation: {
@@ -303,13 +335,17 @@ foldl' (+) 0 [1, 2, 3, 4]
         '($) 优先级最低（0）且右结合，常用来消除右侧层层嵌套的圆括号',
         'map ($ 3) [f, g, h] 展示了「把同一数据广播到一组函数」的高阶技巧',
         '(.) 是函数组合：先应用右侧函数再应用左侧函数，适合构造无冗余中间变量的 Point-free 函数',
-        'Point-free 旨在提升清晰度而非炫技：若组合链过长反而晦涩，适度用 let 拆出命名中间步骤是更好的工程品味',
+        'Point-free 旨在提升清晰度而非追求写法简短：若组合链过长反而晦涩，适度用 let 拆出命名中间步骤是更好的工程习惯',
       ],
       code: {
         id: 'ch6-dollar-and-compose',
         title: '($) 广播应用与 (.) 函数组合管道',
         description: '体验 map ($ 3) 广播调用、Point-free 组合，以及计算小于 10000 的奇数平方和。',
         code: '(map ($ 3) [(4+), (10*), (^2)], map (negate . sum . tail) [[1..5],[3..6],[1..7]], sum . takeWhile (<10000) . filter odd . map (^2) $ [1..])',
+        displayCode: `( map ($ 3) [(4+), (10*), (^2)]
+, map (negate . sum . tail) [[1..5], [3..6], [1..7]]
+, sum . takeWhile (<10000) . filter odd . map (^2) $ [1..]
+)`,
         typeQuery: '(.)',
         expectedOutput: '([7,30,9],[-14,-15,-27],166650)',
       },
@@ -333,6 +369,14 @@ foldl' (+) 0 [1, 2, 3, 4]
       detail: 'filter 永远不会提前终止，截断单调递增的无限列表必须使用 takeWhile。',
     },
   ],
+  takeaways: [
+    '你能利用箭头 (->) 右结合与函数应用左结合的规则，推导出部分应用（如 max 4、(/10)、subtract 4）的类型签名。',
+    '你能根据参数顺序和短路行为区分 foldr 与 foldl，并判断何时必须用 foldr 处理无限列表或 O(1) 头插构造。',
+    '你能解释为什么惰性 foldl 会在堆上堆积 Thunk 引发空间泄漏，以及 foldl\' 如何通过 WHNF 严格求值保持 O(1) 空间。',
+    '你能使用 ($) 消除冗余右括号，并用 (.) 将多层嵌套调用重构为清晰的 Point-free 函数组合管道。',
+  ],
+  nextChapterPreview:
+    '掌握高阶组合子后，下一章将进入模块系统与标准库生态，学习如何治理命名空间并按场景选用 Data.List、Data.Char、Data.Map 与 Data.Set。',
   quizzes: [
     {
       id: 'ch6-q1',
@@ -389,7 +433,7 @@ foldl' (+) 0 [1, 2, 3, 4]
     },
     {
       prompt: '使用 foldl 与 flip (:) 一行实现 O(n) 复杂度的列表反转函数 reverse\'，并反转 "Haskell"。',
-      hint: '注意 foldl 的函数需要接收 (acc -> x -> acc)，而 (:) 的参数顺序是 (x -> acc -> acc)，flip (:) 恰好吻合！',
+      hint: '注意 foldl 的函数需要接收 (acc -> x -> acc)，而 (:) 的参数顺序是 (x -> acc -> acc)，flip (:) 恰好吻合。',
       solution: 'reverse\' = foldl (flip (:)) []',
       ghciCode: 'let reverse\' = foldl (flip (:)) [] in reverse\' "Haskell"',
     },

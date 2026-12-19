@@ -461,7 +461,7 @@ export const typeclassNodes: TypeclassNode[] = [
     chapterLabel: '第 11 章 · Functors、Applicative 与 Monoids',
     superclasses: ['Functor'],
     subclasses: ['Alternative', 'Monad'],
-    intuition: '把任意多元纯函数提升到多个**相互独立**的上下文中组合计算，结构在运行前即可静态确定。',
+    intuition: '把任意多元纯函数提升到多个相互独立的上下文中组合计算，计算结构在运行前即可静态确定。',
     minimalDefinition: '{-# MINIMAL pure, ((<*>) | liftA2) #-}',
     coreSignature: `class Functor f => Applicative f where
   pure   :: a -> f a
@@ -682,7 +682,7 @@ export const typeclassNodes: TypeclassNode[] = [
         example: 'fail "invalid config" :: IO ()',
       },
       {
-        typeName: '注意：Either e 不是实例！',
+        typeName: '注意：Either e 不是实例',
         behavior: '无法从任意 String 构造多态错误类型 e，因此在 Either 的 do 块里写不可靠模式匹配会在编译期报错。',
       },
     ],
@@ -795,7 +795,7 @@ export const typeclassNodes: TypeclassNode[] = [
       },
       {
         typeName: 'Either e / (,) e',
-        behavior: '仅折叠最后一个类型参数！注意 length (100, 200) == 1，初学者常被此惊艳。',
+        behavior: '仅折叠最后一个类型参数，因此 length (100, 200) 的结果是 1。',
         example: 'sum (100, 200)  -- 200',
       },
       {
@@ -819,7 +819,7 @@ export const typeclassNodes: TypeclassNode[] = [
     chapterLabel: '第 11 章 · Functors、Applicative 与 Monoids',
     superclasses: ['Functor', 'Foldable'],
     subclasses: [],
-    intuition: '“在保持容器形状的前提下，带着 Applicative 效应遍历每个元素，并把内外两层上下文优雅翻转 (t (f a) -> f (t a))”。',
+    intuition: '在保持容器形状的前提下，带着 Applicative 效应遍历每个元素，并把内外两层上下文翻转 (t (f a) -> f (t a))。',
     minimalDefinition: '{-# MINIMAL traverse | sequenceA #-}',
     coreSignature: `class (Functor t, Foldable t) => Traversable t where
   traverse  :: Applicative f => (a -> f b) -> t a -> f (t b)
@@ -1134,7 +1134,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         typeSignature: 'Show a => a -> String',
         isValid: true,
         evalResult: 'Just "3"',
-        explanation: 'show 在 a ~ Int 且 Show Int 实例存在时特化为 Int -> String，与空洞类型完全统一！',
+        explanation: 'show 在 a ~ Int 且 Show Int 实例存在时特化为 Int -> String，与空洞类型完全统一。',
         ghciCode: 'fmap show (Just (3 :: Int)) :: Maybe String',
       },
       {
@@ -1143,7 +1143,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         typeSignature: 'Int -> String',
         isValid: true,
         evalResult: 'Just "***"',
-        explanation: 'replicate :: Int -> a -> [a] 固定字符 \'*\' 后类型为 Int -> [Char]（即 Int -> String），完美匹配。',
+        explanation: 'replicate :: Int -> a -> [a] 固定字符 \'*\' 后类型为 Int -> [Char]（即 Int -> String），与空洞类型完全匹配。',
         ghciCode: 'fmap (\\x -> replicate x \'*\') (Just (3 :: Int)) :: Maybe String',
       },
       {
@@ -1215,7 +1215,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         typeSignature: 'Num a => a -> a -> a',
         isValid: true,
         evalResult: '-2',
-        explanation: '右折叠按 1 - (2 - (3 - (4 - 0))) = -2 求值，留意它与 foldl (-) 的 -10 截然不同！',
+        explanation: '右折叠按 1 - (2 - (3 - (4 - 0))) = -2 求值，留意它与 foldl (-) 的 -10 截然不同。',
         ghciCode: 'foldr (-) 0 ([1, 2, 3, 4] :: [Int])',
       },
       {
@@ -1224,7 +1224,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         typeSignature: 'a -> b -> a',
         isValid: true,
         evalResult: '1',
-        explanation: 'const 忽略第二个累加参数直接返回首元素 1，借助惰性求值甚至能安全作用于无限列表！',
+        explanation: 'const 忽略第二个累加参数直接返回首元素 1，借助惰性求值甚至能安全作用于无限列表。',
         ghciCode: 'foldr const 0 ([1, 2, 3, 4] :: [Int])',
       },
       {
@@ -1391,7 +1391,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
             with actual type ‘Int’
   Expected: Int -> Int -> Int
     Actual: Int -> Int`,
-        explanation: 'negate 是一元函数，negate <$> Just 3 已变成 Maybe Int（不再是函数），无法继续接 <*> Just 4！',
+        explanation: 'negate 是一元函数，negate <$> Just 3 已变成 Maybe Int（不再包裹函数），无法继续接 <*> Just 4。',
         ghciCode: ':t negate',
       },
     ],
@@ -1426,7 +1426,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         step: 3,
         source: ':: [(Int, String)]',
         constraint: '[c] ~ [(Int, String)]  ⇒  c ~ (Int, String)',
-        detail: '目标列表元素为二元组 (Int, String)，彻底锁死输出类型 c。',
+        detail: '目标列表元素为二元组 (Int, String)，直接锁定输出类型 c。',
       },
       {
         step: 4,
@@ -1442,7 +1442,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         typeSignature: 'a -> b -> (a, b)',
         isValid: true,
         evalResult: '[(1,"a"),(2,"b"),(3,"c")]',
-        explanation: '二元组构造子 (,) 本身就是纯函数！标准库中 zip 的定义其实就是 zip = zipWith (,)。',
+        explanation: '二元组构造子 (,) 本身就是纯函数，标准库中 zip 的定义其实就是 zip = zipWith (,)。',
         ghciCode: 'zipWith (,) ([1, 2, 3] :: [Int]) ["a", "b", "c"]',
       },
       {
@@ -1609,7 +1609,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
             with actual type ‘Sum Int’
   Expected: Int -> String
     Actual: Int -> Sum Int`,
-        explanation: '虽然 Sum Int 也是合法 Monoid，但外层标注要求返回 String，类型无法统一！',
+        explanation: '虽然 Sum Int 也是合法 Monoid，但外层标注要求返回 String，两者无法统一。',
         ghciCode: ':t foldMap Sum ([1, 2, 3] :: [Int])',
       },
     ],
@@ -1645,13 +1645,13 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         step: 3,
         source: '检查左支变量 a',
         constraint: 'a 保持多态（记作 e）',
-        detail: '因为输入值 Right 42 从未提及左侧具体类型，类型变量 e 保持完全自由！',
+        detail: '因为输入值 Right 42 从未提及左侧具体类型，类型变量 e 保持自由多态。',
       },
       {
         step: 4,
         source: '合并解',
         constraint: '_ :: e -> String',
-        detail: '只要能接受某种类型 e 并返回 String（或顺带反向约束 e），均可合法填入该空洞！',
+        detail: '只要能接受某种类型 e 并返回 String（或顺带反向约束 e），均可合法填入该空洞。',
       },
     ],
     candidates: [
@@ -1661,7 +1661,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         typeSignature: 'e -> String',
         isValid: true,
         evalResult: '"42"',
-        explanation: 'const "error" 对任意左支类型 e 都成立！因实际输入为 Right 42，运行走右支返回 "42"。',
+        explanation: 'const "error" 对任意左支类型 e 都成立，因实际输入为 Right 42，运行走右支返回 "42"。',
         ghciCode: 'either (const "error") show (Right (42 :: Int) :: Either String Int)',
       },
       {
@@ -1670,7 +1670,7 @@ export const typedHolePuzzles: TypedHolePuzzle[] = [
         typeSignature: 'a -> a  (统一为 e ~ String)',
         isValid: true,
         evalResult: '"42"',
-        explanation: '填入 id 会把原本自由的左支类型变量 e 反向统一为 String（即输入特化为 Either String Int），合法且求值结果为 "42"！',
+        explanation: '填入 id 会把原本自由的左支类型变量 e 反向统一为 String（即输入特化为 Either String Int），合法且求值结果为 "42"。',
         ghciCode: 'either id show (Right (42 :: Int))',
       },
       {

@@ -315,6 +315,19 @@ const verifyInfoInGhci = (name: string) => {
   emit('load-ghci', `:info ${clean}`, `Hackage :info · ${clean}`);
 };
 
+const resetFilters = () => {
+  searchQuery.value = '';
+  selectedCategory.value = 'all';
+  selectedCorePkg.value = 'all';
+  visibleLimit.value = PAGE_LIMIT;
+};
+
+const openGhciForQuery = (cmd: ':t' | ':info') => {
+  const raw = searchQuery.value.trim();
+  const target = raw ? raw.split(/\s+/)[0] || 'foldr' : 'foldr';
+  emit('load-ghci', `${cmd} ${target}`, `GHCi ${cmd} · ${target}`);
+};
+
 const CURATED_CATEGORIES: { id: string; label: string }[] = [
   { id: 'all', label: '全部类别' },
   { id: 'typeclass', label: 'Typeclass' },
@@ -328,26 +341,26 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   <div class="hackage-page">
     <header class="hackage-header">
       <div class="header-top">
-        <div>
-          <span class="hackage-kicker mono-num">
+        <div class="header-intro">
+          <span class="hackage-kicker">
             <Library :size="13" />
-            <span>HACKAGE AUTHORITATIVE REFERENCE</span>
+            <span>标准库与包索引</span>
           </span>
-          <h1 class="hackage-title">Hackage 签名与标准库速查</h1>
+          <h1 class="hackage-title">Hackage 速查</h1>
           <p class="hackage-lead">
-            收录 GHC 9.x <code>base</code> 核心类型签名与代数定律，并支持直接检索本地缓存的 Hackage 标准库 API 与热门包索引。任意签名均可一键送入 GHCi 执行 <code>:t</code> 或 <code>:info</code> 验证。
+            按函数名、类型签名或包名检索 GHC <code>base</code> 与 Hackage 常用接口，并一键送入 GHCi 查看类型或试跑。
           </p>
         </div>
 
         <!-- Clean Index Status Pill -->
         <div class="index-status-pill mono-num" :class="{ 'is-full': indexLoaded }">
-          <Database :size="13" />
-          <span v-if="indexLoading">正在加载 Hackage 索引...</span>
+          <Database :size="13" class="status-icon" />
+          <span v-if="indexLoading">正在加载本地 Hackage 索引...</span>
           <span v-else-if="indexLoaded && indexStats">
-            已载入完整索引 · {{ indexStats.totalPackages.toLocaleString() }} 包 /
-            {{ indexStats.coreSignatures.toLocaleString() }} 核心 API
+            已载入本地索引 · {{ indexStats.totalPackages.toLocaleString() }} 个包 /
+            {{ indexStats.coreSignatures.toLocaleString() }} 条核心 API
           </span>
-          <span v-else>内置精选 GHC base 索引 ({{ hackageSignatures.length }} 项权威签名)</span>
+          <span v-else>内置精选 GHC base 索引（{{ hackageSignatures.length }} 条常用签名）</span>
         </div>
       </div>
 
@@ -362,7 +375,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
             :aria-selected="activeLens === 'all'"
             @click="switchLens('all')"
           >
-            <span>全部检索</span>
+            <span>全部</span>
             <span v-if="normalizedQuery" class="lens-count mono-num">
               {{ unifiedTotalMatches.toLocaleString() }}
             </span>
@@ -376,7 +389,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
             :aria-selected="activeLens === 'curated'"
             @click="switchLens('curated')"
           >
-            <span>精选 base 与代数定律</span>
+            <span>精选 base 与定律</span>
             <span class="lens-count mono-num">{{ curatedTabCount.toLocaleString() }}</span>
           </button>
 
@@ -389,7 +402,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
             :aria-selected="activeLens === 'api'"
             @click="switchLens('api')"
           >
-            <span>20 核心库 API 签名</span>
+            <span>核心库 API</span>
             <span class="lens-count mono-num">{{ apiTabCount.toLocaleString() }}</span>
           </button>
 
@@ -402,7 +415,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
             :aria-selected="activeLens === 'packages'"
             @click="switchLens('packages')"
           >
-            <span>Hackage 生态热门包</span>
+            <span>Hackage 常用包</span>
             <span class="lens-count mono-num">{{ packagesTabCount.toLocaleString() }}</span>
           </button>
         </div>
@@ -414,7 +427,8 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
               v-model="searchQuery"
               type="search"
               class="search-input"
-              placeholder="同时检索精选签名、核心库 API 与 Hackage 包（如 fmap / aeson / foldr）..."
+              aria-label="搜索函数、类型类或包名"
+              placeholder="搜索函数、类型类或包名，例如 foldr、Monad、Data.Map"
               @input="visibleLimit = PAGE_LIMIT"
             />
             <button
@@ -461,17 +475,32 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
       <!-- When actively searching: surface matches across all 3 buckets automatically -->
       <template v-if="normalizedQuery">
         <div class="results-meta mono-num">
-          跨维度共匹配 {{ unifiedTotalMatches.toLocaleString() }} 条结果（精选 {{ filteredCurated.length }} · 核心库 API {{ filteredCoreSigsAll.length.toLocaleString() }} · Hackage 包 {{ filteredPackagesAll.length.toLocaleString() }}）
+          共找到 {{ unifiedTotalMatches.toLocaleString() }} 条结果（精选 {{ filteredCurated.length }} · 核心库 API {{ filteredCoreSigsAll.length.toLocaleString() }} · Hackage 包 {{ filteredPackagesAll.length.toLocaleString() }}）
         </div>
 
         <div v-if="unifiedTotalMatches === 0" class="empty-state">
-          在精选签名、20 核心库 API 与 Hackage 热门包中均未找到「{{ searchQuery }}」。你可以在 GHCi 中直接输入 <code>:t</code> 或 <code>:info</code> 尝试查询。
+          <p class="empty-title">未找到与「{{ searchQuery }}」匹配的接口或包。</p>
+          <p class="empty-tips">
+            可以尝试缩短关键词（例如只输入函数名或模块名）、清空当前筛选条件，或直接在 GHCi 中运行 <code>:t</code> / <code>:info</code> 查询。
+          </p>
+          <div class="empty-actions">
+            <button type="button" class="btn-secondary sig-btn" @click="resetFilters">
+              清空筛选条件
+            </button>
+            <button type="button" class="btn-ghost sig-btn mono-num" @click="openGhciForQuery(':t')">
+              <Code2 :size="13" />
+              <span>在 GHCi 中查看 :t</span>
+            </button>
+            <button type="button" class="btn-ghost sig-btn mono-num" @click="openGhciForQuery(':info')">
+              <span>在 GHCi 中查看 :info</span>
+            </button>
+          </div>
         </div>
 
         <!-- Group 1: Curated matches -->
         <div v-if="filteredCurated.length > 0" class="unified-group">
           <div class="unified-group-head">
-            <h2 class="unified-group-title">精选 base 与代数定律</h2>
+            <h2 class="unified-group-title">精选 base 与定律</h2>
             <span class="unified-group-count mono-num">{{ filteredCurated.length }} 条</span>
           </div>
           <div class="signature-list">
@@ -543,7 +572,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
         <!-- Group 2: Core Library API matches -->
         <div v-if="unifiedCorePreview.length > 0" class="unified-group">
           <div class="unified-group-head">
-            <h2 class="unified-group-title">20 核心库 API 签名</h2>
+            <h2 class="unified-group-title">核心库 API 签名</h2>
             <div class="unified-group-right">
               <span class="unified-group-count mono-num">
                 显示 {{ unifiedCorePreview.length }} / {{ filteredCoreSigsAll.length.toLocaleString() }} 条
@@ -600,7 +629,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
         <!-- Group 3: Hackage Packages matches -->
         <div v-if="unifiedPackagesPreview.length > 0" class="unified-group">
           <div class="unified-group-head">
-            <h2 class="unified-group-title">Hackage 生态热门包</h2>
+            <h2 class="unified-group-title">Hackage 常用包</h2>
             <div class="unified-group-right">
               <span class="unified-group-count mono-num">
                 显示 {{ unifiedPackagesPreview.length }} / {{ filteredPackagesAll.length.toLocaleString() }} 个
@@ -651,7 +680,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
       <!-- Idle default browse state (no search query): curated base signatures + clear cross-search cue -->
       <template v-else>
         <div class="results-meta mono-num">
-          当前展示 {{ filteredCurated.length }} 条精选 base 签名 · 输入关键字将自动同时检索精选签名、核心库 API 与 Hackage 包
+          当前显示 {{ filteredCurated.length }} 条精选 base 签名；输入关键词可同时检索核心库 API 与 Hackage 包
         </div>
         <div class="signature-list">
           <article v-for="sig in filteredCurated" :key="`idle-${sig.id}`" class="sig-row">
@@ -720,14 +749,46 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
       </template>
     </section>
 
-    <!-- LENS 1: Curated GHC base Authoritative Signatures + Algebraic Laws -->
+    <!-- LENS 1: Curated GHC base Signatures + Algebraic Laws -->
     <section v-else-if="activeLens === 'curated'" class="results-section">
       <div class="results-meta mono-num">
         显示 {{ filteredCurated.length }} / {{ hackageSignatures.length }} 条精选签名
       </div>
 
       <div v-if="filteredCurated.length === 0" class="empty-state">
-        <p>未找到匹配「{{ searchQuery }}」的精选签名。</p>
+        <p class="empty-title">
+          {{ searchQuery ? `未在当前精选分类中找到「${searchQuery}」。` : '当前分类下暂无可显示的签名。' }}
+        </p>
+        <p class="empty-tips">
+          可以切回「全部类别」、缩短关键词，或在 GHCi 中用 <code>:t</code> / <code>:info</code> 直接验证。
+        </p>
+        <div class="empty-actions">
+          <button
+            v-if="selectedCategory !== 'all'"
+            type="button"
+            class="btn-secondary sig-btn"
+            @click="selectedCategory = 'all'"
+          >
+            查看全部类别
+          </button>
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="btn-secondary sig-btn"
+            @click="resetFilters"
+          >
+            清空筛选条件
+          </button>
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="btn-ghost sig-btn mono-num"
+            @click="openGhciForQuery(':t')"
+          >
+            <Code2 :size="13" />
+            <span>在 GHCi 中查看 :t</span>
+          </button>
+        </div>
         <div v-if="filteredCoreSigsAll.length > 0 || filteredPackagesAll.length > 0" class="cross-lens-hints">
           <span>在其他维度找到匹配：</span>
           <button
@@ -736,7 +797,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
             class="btn-secondary sig-btn mono-num"
             @click="switchLens('api')"
           >
-            20 核心库 API ({{ filteredCoreSigsAll.length.toLocaleString() }})
+            核心库 API ({{ filteredCoreSigsAll.length.toLocaleString() }})
           </button>
           <button
             v-if="filteredPackagesAll.length > 0"
@@ -744,7 +805,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
             class="btn-secondary sig-btn mono-num"
             @click="switchLens('packages')"
           >
-            Hackage 热门包 ({{ filteredPackagesAll.length.toLocaleString() }})
+            Hackage 常用包 ({{ filteredPackagesAll.length.toLocaleString() }})
           </button>
         </div>
       </div>
@@ -832,7 +893,39 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
       </div>
 
       <div v-if="visibleCoreSigs.length === 0" class="empty-state">
-        没有匹配「{{ searchQuery }}」的核心库条目。
+        <p class="empty-title">
+          {{ searchQuery ? `核心库 API 中未找到匹配「${searchQuery}」的条目。` : '当前核心库筛选下暂无条目。' }}
+        </p>
+        <p class="empty-tips">
+          可以尝试切换为「全部核心库」、使用更短的函数或模块关键词，或直接在 GHCi 中执行 <code>:t</code> / <code>:info</code>。
+        </p>
+        <div class="empty-actions">
+          <button
+            v-if="selectedCorePkg !== 'all'"
+            type="button"
+            class="btn-secondary sig-btn"
+            @click="selectedCorePkg = 'all'"
+          >
+            显示全部核心库
+          </button>
+          <button
+            v-if="searchQuery || selectedCorePkg !== 'all'"
+            type="button"
+            class="btn-secondary sig-btn"
+            @click="resetFilters"
+          >
+            清空筛选条件
+          </button>
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="btn-ghost sig-btn mono-num"
+            @click="openGhciForQuery(':t')"
+          >
+            <Code2 :size="13" />
+            <span>在 GHCi 中查看 :t</span>
+          </button>
+        </div>
       </div>
 
       <div class="api-list">
@@ -890,7 +983,23 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
       </div>
 
       <div v-if="visiblePackages.length === 0" class="empty-state">
-        未找到匹配「{{ searchQuery }}」的 Hackage 包。
+        <p class="empty-title">未找到匹配「{{ searchQuery }}」的 Hackage 包。</p>
+        <p class="empty-tips">
+          包名通常使用小写连字符格式（例如 <code>aeson</code>、<code>bytestring</code>、<code>containers</code>），也可以切到「全部」按函数或模块查找。
+        </p>
+        <div class="empty-actions">
+          <button type="button" class="btn-secondary sig-btn" @click="resetFilters">
+            清空筛选条件
+          </button>
+          <button
+            v-if="filteredCurated.length > 0 || filteredCoreSigsAll.length > 0"
+            type="button"
+            class="btn-ghost sig-btn"
+            @click="switchLens('all')"
+          >
+            查看全部维度结果
+          </button>
+        </div>
       </div>
 
       <div class="pkg-grid">
@@ -954,15 +1063,20 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   gap: 1rem 1.5rem;
 }
 
+.header-intro {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
 .hackage-kicker {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.73rem;
-  letter-spacing: 0.07em;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
   color: var(--accent);
   font-weight: 600;
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.5rem;
 }
 
 .hackage-title {
@@ -985,13 +1099,19 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  max-width: 100%;
   padding: 0.36rem 0.72rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
   color: var(--ink-secondary);
   font-size: 0.74rem;
-  white-space: nowrap;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+.status-icon {
+  flex-shrink: 0;
 }
 
 .index-status-pill.is-full {
@@ -1055,10 +1175,11 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 
 .search-field {
   flex: 1 1 280px;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  height: 40px;
+  min-height: 40px;
   padding: 0 0.75rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -1077,6 +1198,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 
 .search-input {
   width: 100%;
+  min-width: 0;
   border: none;
   background: transparent;
   outline: none;
@@ -1087,6 +1209,9 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 .search-clear {
   display: grid;
   place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  margin-right: -0.35rem;
   border: none;
   background: transparent;
   color: var(--ink-muted);
@@ -1141,9 +1266,36 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   padding: 2rem 1.25rem;
   border-radius: var(--radius-md);
   border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface);
   color: var(--ink-secondary);
   font-size: 0.9rem;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.empty-title {
+  margin: 0;
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.empty-tips {
+  margin: 0;
+  max-width: 54ch;
+  font-size: 0.84rem;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.empty-actions {
+  margin-top: 0.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
 }
 
 /* Curated Signatures */
@@ -1154,6 +1306,8 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 }
 
 .sig-row {
+  min-width: 0;
+  max-width: 100%;
   padding: 1.1rem 1.25rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
@@ -1182,6 +1336,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   font-size: 1rem;
   font-weight: 700;
   color: var(--ink-primary);
+  overflow-wrap: anywhere;
 }
 
 .sig-module {
@@ -1204,6 +1359,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 
 .sig-code {
   margin: 0;
+  max-width: 100%;
   padding: 0.75rem 0.95rem;
   border-radius: var(--radius-sm);
   background-color: var(--bg-code);
@@ -1279,6 +1435,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 .law-eq {
   font-size: 0.8rem;
   color: var(--accent);
+  overflow-wrap: anywhere;
 }
 
 .law-explain {
@@ -1295,6 +1452,8 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 }
 
 .api-row {
+  min-width: 0;
+  max-width: 100%;
   padding: 0.9rem 0.25rem;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
@@ -1328,15 +1487,18 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 .api-name {
   font-size: 0.92rem;
   color: var(--ink-primary);
+  overflow-wrap: anywhere;
 }
 
 .api-pkg-mod {
   font-size: 0.74rem;
   color: var(--accent);
+  overflow-wrap: anywhere;
 }
 
 .api-sig {
   margin: 0;
+  max-width: 100%;
   padding: 0.55rem 0.8rem;
   border-radius: var(--radius-sm);
   background-color: var(--bg-code);
@@ -1360,6 +1522,8 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 }
 
 .pkg-row {
+  min-width: 0;
+  max-width: 100%;
   padding: 0.95rem 1.05rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
@@ -1471,6 +1635,55 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 }
 
 @media (max-width: 767px) {
+  .hackage-page {
+    padding: 1.5rem 0.95rem 4.5rem;
+  }
+
+  .lens-tab {
+    min-height: 40px;
+    padding: 0.45rem 0.72rem;
+  }
+
+  .search-field {
+    flex: 1 1 100%;
+    min-height: 42px;
+  }
+
+  .search-clear {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .sub-pill {
+    min-height: 40px;
+    padding: 0.42rem 0.72rem;
+  }
+
+  .pkg-select-wrap,
+  .pkg-select {
+    width: 100%;
+    max-width: 100%;
+    min-height: 42px;
+  }
+
+  .sig-row {
+    padding: 0.95rem 0.95rem;
+  }
+
+  .sig-btn {
+    min-height: 40px;
+    padding: 0.4rem 0.68rem;
+  }
+
+  .laws-toggle {
+    min-height: 40px;
+    padding: 0.4rem 0;
+  }
+
+  .load-more-wrap .btn-secondary {
+    min-height: 42px;
+  }
+
   .pkg-grid {
     grid-template-columns: 1fr;
   }

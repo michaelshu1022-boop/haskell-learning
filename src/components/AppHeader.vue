@@ -38,7 +38,7 @@ const MODE_TABS: { id: AppMode; label: string; shortLabel: string; icon: ModeIco
   { id: 'typeclass', label: '类型类图谱', shortLabel: '类型类', icon: 'typeclass' },
   { id: 'h99', label: 'H-99 练习场', shortLabel: 'H-99', icon: 'h99' },
   { id: 'sandbox', label: 'GHCi 沙盒', shortLabel: 'GHCi', icon: 'terminal' },
-  { id: 'hackage', label: 'Hackage 速查', shortLabel: 'Hackage', icon: 'library' },
+  { id: 'hackage', label: 'Hackage 速查', shortLabel: '速查', icon: 'library' },
 ];
 
 const clampedProgress = computed(() =>
@@ -57,7 +57,7 @@ const clampedProgress = computed(() =>
           class="icon-action"
           :aria-expanded="sidebarOpen"
           :title="sidebarOpen ? '收起章节目录' : '展开章节目录'"
-          aria-label="切换章节目录"
+          :aria-label="sidebarOpen ? '收起章节目录' : '展开章节目录'"
           @click="emit('toggle-sidebar')"
         >
           <PanelLeftClose v-if="sidebarOpen" :size="17" :stroke-width="1.65" />
@@ -68,10 +68,11 @@ const clampedProgress = computed(() =>
           type="button"
           class="colophon-btn"
           title="返回教材精读"
+          aria-label="Haskell 交互教材，返回精读"
           @click="emit('update:activeMode', 'reader')"
         >
           <span class="colophon-glyph mono-num" aria-hidden="true">λ</span>
-          <span class="colophon-title">Haskell 专著</span>
+          <span class="colophon-title">Haskell 交互教材</span>
         </button>
 
         <span
@@ -85,7 +86,7 @@ const clampedProgress = computed(() =>
       </div>
 
       <!-- Center: 6 Hairline-Underline Mode Tabs -->
-      <nav class="mode-nav" aria-label="视图模式切换">
+      <nav class="mode-nav" aria-label="学习模式切换">
         <button
           v-for="tab in MODE_TABS"
           :key="tab.id"
@@ -93,6 +94,8 @@ const clampedProgress = computed(() =>
           class="mode-tab"
           :class="{ 'is-active': activeMode === tab.id }"
           :aria-current="activeMode === tab.id ? 'page' : undefined"
+          :title="tab.label"
+          :aria-label="tab.label"
           @click="emit('update:activeMode', tab.id)"
         >
           <BookOpen v-if="tab.icon === 'book'" :size="14" :stroke-width="1.7" class="tab-icon" />
@@ -111,8 +114,8 @@ const clampedProgress = computed(() =>
         <button
           type="button"
           class="theme-toggle"
-          :title="readerTheme === 'paper' ? '切换至深墨夜间主题' : '切换至暖纸阅读主题'"
-          :aria-label="readerTheme === 'paper' ? '切换至深墨主题' : '切换至暖纸主题'"
+          :title="readerTheme === 'paper' ? '切换为深墨主题' : '切换为暖纸主题'"
+          :aria-label="readerTheme === 'paper' ? '切换为深墨主题' : '切换为暖纸主题'"
           @click="emit('toggle-theme')"
         >
           <Moon v-if="readerTheme === 'paper'" :size="15" :stroke-width="1.65" />
@@ -126,7 +129,8 @@ const clampedProgress = computed(() =>
           class="ghci-trigger"
           :class="{ 'is-open': ghciOpen }"
           :aria-expanded="ghciOpen"
-          title="打开或关闭右侧 GHCi 抽屉"
+          :title="ghciOpen ? '收起 GHCi 抽屉' : '打开 GHCi 抽屉'"
+          :aria-label="ghciOpen ? '收起 GHCi 抽屉' : '打开 GHCi 抽屉'"
           @click="emit('toggle-ghci')"
         >
           <Terminal :size="14" :stroke-width="1.75" />
@@ -389,17 +393,52 @@ const clampedProgress = computed(() =>
     display: none;
   }
 
+  .colophon-title {
+    font-size: 1.04rem;
+  }
+
   .mode-tab {
-    padding: 0 0.52rem;
-    font-size: 0.81rem;
+    padding: 0 0.48rem;
+    font-size: 0.8rem;
+  }
+}
+
+@media (max-width: 960px) {
+  .masthead-inner {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.45rem;
+  }
+
+  .theme-label {
+    display: none;
+  }
+
+  .mode-nav {
+    justify-content: center;
+  }
+
+  .tab-label-full {
+    display: none;
+  }
+
+  .tab-label-short {
+    display: inline;
   }
 }
 
 @media (max-width: 767px) {
   .masthead-inner {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 0.3rem;
-    padding-inline: 0.45rem;
+    gap: 0.18rem;
+    padding-inline: 0.25rem;
+  }
+
+  .masthead-left {
+    gap: 0.06rem;
+  }
+
+  .masthead-right {
+    gap: 0.18rem;
   }
 
   .colophon-title,
@@ -409,9 +448,21 @@ const clampedProgress = computed(() =>
     display: none;
   }
 
+  .icon-action {
+    width: 40px;
+    height: 40px;
+  }
+
+  .colophon-btn {
+    min-width: 30px;
+    min-height: 40px;
+    justify-content: center;
+    padding: 0 0.2rem;
+  }
+
   .mode-nav {
     justify-content: flex-start;
-    gap: 0.06rem;
+    gap: 0;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -422,27 +473,31 @@ const clampedProgress = computed(() =>
   }
 
   .mode-tab {
-    padding: 0 0.46rem;
-    font-size: 0.78rem;
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 0.26rem;
+    font-size: 0.74rem;
   }
 
   .mode-tab::after {
-    left: 0.3rem;
-    right: 0.3rem;
-  }
-
-  .tab-label-full {
-    display: none;
-  }
-
-  .tab-label-short {
-    display: inline;
+    left: 0.2rem;
+    right: 0.2rem;
   }
 
   .theme-toggle,
   .ghci-trigger {
-    min-height: 34px;
-    padding: 0 0.48rem;
+    min-width: 40px;
+    min-height: 40px;
+    justify-content: center;
+    padding: 0 0.45rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .mode-tab {
+    padding: 0 0.22rem;
+    font-size: 0.73rem;
   }
 }
 </style>

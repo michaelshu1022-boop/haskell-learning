@@ -24,6 +24,10 @@ import {
   Network,
   Trophy,
   ArrowUpRight,
+  RotateCcw,
+  BookmarkCheck,
+  Library,
+  ArrowRight,
 } from 'lucide-vue-next';
 import type {
   Chapter,
@@ -47,6 +51,7 @@ const props = defineProps<{
   nextChapter: Chapter | null;
   isCompleted: boolean;
   readerTheme: ReaderTheme;
+  requestedSectionId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -60,27 +65,114 @@ const emit = defineEmits<{
   (e: 'open-h99', problemId: string): void;
 }>();
 
+const QUIZ_STORAGE_KEY = 'haskell-v4-quiz-answers';
+const TAKEAWAY_STORAGE_KEY = 'haskell-v4-takeaways';
+
+const readStoredQuizAnswers = (): Record<string, number> => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(QUIZ_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clean: Record<string, number> = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof val === 'number' && Number.isInteger(val) && val >= 0) {
+        clean[key] = val;
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+};
+
+const readStoredTakeaways = (): Record<string, boolean> => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(TAKEAWAY_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clean: Record<string, boolean> = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (val === true) clean[key] = true;
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+};
+
 const articleRef = ref<HTMLElement | null>(null);
 const goalsOpen = ref(true);
+const resourcesOpen = ref(false);
 const copiedSnippetId = ref<string | null>(null);
 
-// Interactive Quiz state per quiz id
-const selectedAnswers = ref<Record<string, number>>({});
+// Persisted Interactive Quiz & Takeaway self-check state
+const selectedAnswers = ref<Record<string, number>>(readStoredQuizAnswers());
+const checkedTakeaways = ref<Record<string, boolean>>(readStoredTakeaways());
 const revealedHints = ref<Record<string, boolean>>({});
 
 // Exercise accordions
 const openExHints = ref<Record<number, boolean>>({});
 const openExSolutions = ref<Record<number, boolean>>({});
 
-// Reset local interactive disclosures when switching chapters
+watch(
+  selectedAnswers,
+  (val) => {
+    try {
+      window.localStorage.setItem(QUIZ_STORAGE_KEY, JSON.stringify(val));
+    } catch {
+      // ignore storage quota errors
+    }
+  },
+  { deep: true },
+);
+
+watch(
+  checkedTakeaways,
+  (val) => {
+    try {
+      window.localStorage.setItem(TAKEAWAY_STORAGE_KEY, JSON.stringify(val));
+    } catch {
+      // ignore storage quota errors
+    }
+  },
+  { deep: true },
+);
+
+const isResourceSectionAnchor = (sectionId?: string): boolean => {
+  if (!sectionId) return false;
+  return (
+    sectionId.endsWith('-extensions') ||
+    sectionId.endsWith('-insights') ||
+    sectionId.endsWith('-h99') ||
+    sectionId.endsWith('-resources')
+  );
+};
+
+// Auto-expand 延伸资料 if navigated directly to an anchor inside it
+watch(
+  () => props.requestedSectionId,
+  (secId) => {
+    if (isResourceSectionAnchor(secId) && !resourcesOpen.value) {
+      resourcesOpen.value = true;
+      nextTick(() => emit('layout-change'));
+    }
+  },
+  { immediate: true },
+);
+
+// Reset ephemeral interactive disclosures when switching chapters (keep persisted quiz answers!)
 watch(
   () => props.chapter.id,
   () => {
-    selectedAnswers.value = {};
     revealedHints.value = {};
     openExHints.value = {};
     openExSolutions.value = {};
     copiedSnippetId.value = null;
+    resourcesOpen.value = isResourceSectionAnchor(props.requestedSectionId);
     nextTick(() => {
       setupSectionObserver();
       emit('layout-change');
@@ -95,6 +187,86 @@ const relatedSignatures = computed(() =>
 );
 
 const chapterKnowledge = computed(() => getChapterKnowledge(props.chapter.id));
+
+const hasPracticeGroup = computed(() => {
+  return Boolean(
+    (props.chapter.pitfallsSummary && props.chapter.pitfallsSummary.length > 0) ||
+      (props.chapter.quizzes && props.chapter.quizzes.length > 0) ||
+      (props.chapter.exercises && props.chapter.exercises.length > 0),
+  );
+});
+
+const resourceCounts = computed(() => {
+  const extCount = chapterKnowledge.value?.ghcExtensions.length ?? 0;
+  const insightCount = chapterKnowledge.value?.deepInsights.length ?? 0;
+  const labCount =
+    (chapterKnowledge.value?.relatedReductionIds.length ?? 0) +
+    (chapterKnowledge.value?.relatedTypeclassIds.length ?? 0);
+  const h99Count = chapterKnowledge.value?.relatedH99.length ?? 0;
+  const hackageCount = relatedSignatures.value.length;
+  const total = extCount + insightCount + labCount + h99Count + hackageCount;
+  const parts: string[] = [];
+  if (extCount > 0) parts.push(`GHC 扩展 ${extCount} 项`);
+  if (insightCount > 0) parts.push(`深度笔记 ${insightCount} 篇`);
+  if (labCount > 0) parts.push(`关联实验 ${labCount} 项`);
+  if (h99Count > 0) parts.push(`H-99 练习 ${h99Count} 题`);
+  if (hackageCount > 0) parts.push(`Hackage 签名 ${hackageCount} 项`);
+  return {
+    extCount,
+    insightCount,
+    labCount,
+    h99Count,
+    hackageCount,
+    total,
+    summaryText: parts.join(' · '),
+  };
+});
+
+const hasResourcesGroup = computed(() => resourceCounts.value.total > 0);
+
+const chapterQuizStats = computed(() => {
+  const quizzes = props.chapter.quizzes ?? [];
+  let answered = 0;
+  let correct = 0;
+  for (const q of quizzes) {
+    const ans = selectedAnswers.value[q.id];
+    if (ans !== undefined) {
+      answered += 1;
+      if (ans === q.correctIndex) correct += 1;
+    }
+  }
+  return { total: quizzes.length, answered, correct };
+});
+
+const takeawayKey = (idx: number) => `${props.chapter.id}:${idx}`;
+
+const toggleTakeaway = (idx: number) => {
+  const key = takeawayKey(idx);
+  const next = { ...checkedTakeaways.value };
+  if (next[key]) {
+    delete next[key];
+  } else {
+    next[key] = true;
+  }
+  checkedTakeaways.value = next;
+};
+
+const resetChapterQuizzes = () => {
+  const next = { ...selectedAnswers.value };
+  for (const q of props.chapter.quizzes ?? []) {
+    delete next[q.id];
+  }
+  selectedAnswers.value = next;
+  nextTick(() => emit('layout-change'));
+};
+
+const toggleResources = () => {
+  resourcesOpen.value = !resourcesOpen.value;
+  nextTick(() => {
+    setupSectionObserver();
+    emit('layout-change');
+  });
+};
 
 const formatH99Badge = (id: string) =>
   /^\d+$/.test(id) ? `P${id.padStart(2, '0')}` : `P${id}`;
@@ -142,7 +314,7 @@ const parseInlineCode = (paragraph: string): TextRun[] => {
 
 const handleCopyCode = async (snippet: CodeSnippet) => {
   try {
-    await navigator.clipboard.writeText(snippet.code);
+    await navigator.clipboard.writeText(snippet.displayCode || snippet.code);
     copiedSnippetId.value = snippet.id;
     globalThis.setTimeout(() => {
       if (copiedSnippetId.value === snippet.id) copiedSnippetId.value = null;
@@ -265,7 +437,7 @@ onUnmounted(() => {
         <span class="meta-sep" aria-hidden="true">·</span>
         <span class="meta-item mono-num">
           <Clock :size="13" />
-          <span>约 {{ chapter.readingMinutes }} 分钟精读</span>
+          <span>约 {{ chapter.readingMinutes }} 分钟阅读</span>
         </span>
       </div>
 
@@ -329,7 +501,7 @@ onUnmounted(() => {
         <!-- Optional Imperative vs Haskell 2-Column Breakout Comparison Plate -->
         <div v-if="sec.imperativeContrast" class="breakout-plate contrast-plate">
           <div class="contrast-header">
-            <span class="plate-label mono-num">PARADIGM CONTRAST</span>
+            <span class="plate-label">范式对照</span>
             <h3 class="contrast-title">{{ sec.imperativeContrast.title }}</h3>
           </div>
 
@@ -357,7 +529,7 @@ onUnmounted(() => {
         <div v-if="sec.derivation" class="prose-col">
           <div class="derivation-plate">
             <div class="derivation-head">
-              <span class="plate-label mono-num">EQUATIONAL DERIVATION</span>
+              <span class="plate-label">等式推导</span>
               <h3 class="derivation-title">{{ sec.derivation.title }}</h3>
             </div>
 
@@ -380,7 +552,7 @@ onUnmounted(() => {
         <!-- Optional Scholarly Key Points Margin Summary -->
         <div v-if="sec.keyPoints && sec.keyPoints.length > 0" class="prose-col">
           <aside class="keypoints-note" aria-label="核心要点摘录">
-            <span class="keypoints-kicker mono-num">MARGIN NOTES · 核心要点</span>
+            <span class="keypoints-kicker">核心要点</span>
             <ul class="keypoints-list">
               <li v-for="(kp, kIdx) in sec.keyPoints" :key="kIdx">
                 <template v-for="(run, rIdx) in parseInlineCode(kp)" :key="rIdx">
@@ -438,7 +610,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <pre class="code-plate-body"><code>{{ snippet.code }}</code></pre>
+          <pre class="code-plate-body"><code>{{ snippet.displayCode || snippet.code }}</code></pre>
 
           <div v-if="snippet.expectedOutput" class="code-plate-output mono-num">
             <span class="output-label">预期输出 ⇒</span>
@@ -483,11 +655,11 @@ onUnmounted(() => {
               class="pitfall-code-grid"
             >
               <div v-if="sec.pitfall.wrongCode" class="pitfall-code-box pitfall-code-box--wrong">
-                <span class="pitfall-code-tag mono-num">× 容易踩坑的写法</span>
+                <span class="pitfall-code-tag mono-num">× 常见错误写法</span>
                 <pre><code>{{ sec.pitfall.wrongCode }}</code></pre>
               </div>
               <div v-if="sec.pitfall.rightCode" class="pitfall-code-box pitfall-code-box--right">
-                <span class="pitfall-code-tag mono-num">✓ 正确的 Haskell 写法</span>
+                <span class="pitfall-code-tag mono-num">✓ 推荐写法</span>
                 <pre><code>{{ sec.pitfall.rightCode }}</code></pre>
               </div>
             </div>
@@ -495,409 +667,552 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- Chapter-End Pitfalls Summary -->
+      <!-- Chapter Closing: Takeaways Self-Check & Next Chapter Preview -->
       <section
-        v-if="chapter.pitfallsSummary && chapter.pitfallsSummary.length > 0"
-        class="prose-col chapter-appendix reveal-block"
+        v-if="(chapter.takeaways && chapter.takeaways.length > 0) || chapter.nextChapterPreview"
+        class="prose-col chapter-closing reveal-block"
+        aria-label="本章收束与预告"
       >
-        <div class="appendix-header">
-          <span class="section-index mono-num">PITFALLS REVIEW</span>
-          <h2 class="section-heading">本章易错点速览</h2>
-        </div>
-
-        <dl class="pitfalls-summary-list">
-          <div
-            v-for="(item, idx) in chapter.pitfallsSummary"
-            :key="idx"
-            class="pitfalls-summary-item"
-          >
-            <dt class="summary-dt">
-              <AlertTriangle :size="14" class="summary-warn-icon" />
-              <span>{{ item.title }}</span>
-            </dt>
-            <dd class="summary-dd">{{ item.detail }}</dd>
+        <div v-if="chapter.takeaways && chapter.takeaways.length > 0" class="takeaways-plate">
+          <div class="takeaways-head">
+            <span class="plate-label">
+              <BookmarkCheck :size="13" class="inline-label-icon" />
+              <span>本章要点回顾</span>
+            </span>
+            <p class="takeaways-hint">读完本章后，可逐条勾选自检：</p>
           </div>
-        </dl>
-      </section>
-
-      <!-- Interactive Quizzes -->
-      <section
-        v-if="chapter.quizzes && chapter.quizzes.length > 0"
-        :id="`ch-${chapter.id}-quizzes`"
-        :data-section-anchor="`ch-${chapter.id}-quizzes`"
-        class="prose-col chapter-appendix reveal-block"
-      >
-        <div class="appendix-header">
-          <span class="section-index mono-num">SELF-CHECK · {{ chapter.quizzes.length }} QUESTIONS</span>
-          <h2 class="section-heading">互动思考题</h2>
-        </div>
-
-        <div class="quiz-stack">
-          <div
-            v-for="(quiz, qIdx) in chapter.quizzes"
-            :key="quiz.id"
-            class="quiz-card"
-          >
-            <div class="quiz-question-row">
-              <span class="quiz-num mono-num">Q{{ qIdx + 1 }}</span>
-              <p class="quiz-question">
-                <template v-for="(run, rIdx) in parseInlineCode(quiz.question)" :key="rIdx">
-                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
-                  <template v-else>{{ run.text }}</template>
-                </template>
-              </p>
-            </div>
-
-            <div class="quiz-options" role="radiogroup" :aria-label="`思考题 ${qIdx + 1}`">
+          <ul class="takeaways-list">
+            <li
+              v-for="(item, tIdx) in chapter.takeaways"
+              :key="tIdx"
+              class="takeaway-row"
+            >
               <button
-                v-for="(opt, oIdx) in quiz.options"
-                :key="oIdx"
                 type="button"
-                class="quiz-option"
-                :class="{
-                  'is-selected': selectedAnswers[quiz.id] === oIdx,
-                  'is-correct': selectedAnswers[quiz.id] !== undefined && oIdx === quiz.correctIndex,
-                  'is-wrong':
-                    selectedAnswers[quiz.id] === oIdx && oIdx !== quiz.correctIndex,
-                }"
-                @click="selectQuizOption(quiz.id, oIdx)"
+                class="takeaway-btn"
+                :class="{ 'is-checked': checkedTakeaways[takeawayKey(tIdx)] }"
+                :aria-pressed="Boolean(checkedTakeaways[takeawayKey(tIdx)])"
+                @click="toggleTakeaway(tIdx)"
               >
-                <span class="option-letter mono-num">{{ String.fromCharCode(65 + oIdx) }}</span>
-                <span class="option-text">
-                  <template v-for="(run, rIdx) in parseInlineCode(opt)" :key="rIdx">
+                <span class="takeaway-box" aria-hidden="true">
+                  <Check v-if="checkedTakeaways[takeawayKey(tIdx)]" :size="12" :stroke-width="2.6" />
+                </span>
+                <span class="takeaway-text">
+                  <template v-for="(run, rIdx) in parseInlineCode(item)" :key="rIdx">
                     <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
                     <template v-else>{{ run.text }}</template>
                   </template>
                 </span>
-                <CheckCircle2
-                  v-if="selectedAnswers[quiz.id] !== undefined && oIdx === quiz.correctIndex"
-                  :size="15"
-                  class="option-status-icon is-ok"
-                />
-                <XCircle
-                  v-else-if="selectedAnswers[quiz.id] === oIdx && oIdx !== quiz.correctIndex"
-                  :size="15"
-                  class="option-status-icon is-err"
-                />
               </button>
-            </div>
-
-            <div class="quiz-toolbar">
-              <button
-                type="button"
-                class="btn-ghost"
-                @click="toggleQuizHint(quiz.id)"
-              >
-                <HelpCircle :size="14" />
-                <span>{{ revealedHints[quiz.id] ? '收起提示' : '查看提示' }}</span>
-              </button>
-
-              <button
-                v-if="quiz.codeCheck"
-                type="button"
-                class="btn-secondary"
-                @click="emit('load-ghci', quiz.codeCheck, `思考题 Q${qIdx + 1} 验证`)"
-              >
-                <Terminal :size="13" />
-                <span>在 GHCi 验证</span>
-              </button>
-            </div>
-
-            <p v-if="revealedHints[quiz.id]" class="quiz-hint">
-              <strong>提示：</strong>{{ quiz.hint }}
-            </p>
-
-            <div
-              v-if="selectedAnswers[quiz.id] !== undefined"
-              class="quiz-explanation"
-              :class="
-                selectedAnswers[quiz.id] === quiz.correctIndex
-                  ? 'quiz-explanation--ok'
-                  : 'quiz-explanation--wrong'
-              "
-            >
-              <p class="explanation-verdict">
-                {{
-                  selectedAnswers[quiz.id] === quiz.correctIndex
-                    ? '回答正确。'
-                    : `正确答案是 ${String.fromCharCode(65 + quiz.correctIndex)}。`
-                }}
-              </p>
-              <p class="explanation-body">{{ quiz.explanation }}</p>
-            </div>
-          </div>
+            </li>
+          </ul>
         </div>
+
+        <aside v-if="chapter.nextChapterPreview" class="next-preview-box" aria-label="下一章预告">
+          <div class="next-preview-body">
+            <span class="plate-label">下一章预告</span>
+            <p class="next-preview-text">
+              <template v-for="(run, rIdx) in parseInlineCode(chapter.nextChapterPreview)" :key="rIdx">
+                <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                <template v-else>{{ run.text }}</template>
+              </template>
+            </p>
+          </div>
+          <button
+            v-if="nextChapter"
+            type="button"
+            class="btn-secondary next-preview-cta"
+            @click="emit('select-chapter', nextChapter.id)"
+          >
+            <span>进入{{ nextChapter.partNumber }}</span>
+            <ArrowRight :size="14" />
+          </button>
+        </aside>
       </section>
 
-      <!-- Hands-on Exercises -->
-      <section
-        v-if="chapter.exercises && chapter.exercises.length > 0"
-        :id="`ch-${chapter.id}-exercises`"
-        :data-section-anchor="`ch-${chapter.id}-exercises`"
-        class="prose-col chapter-appendix reveal-block"
+      <!-- Appendix Group 1: 练习与自测 (Open by default) -->
+      <div
+        v-if="hasPracticeGroup"
+        class="prose-col appendix-group appendix-group--practice reveal-block"
       >
-        <div class="appendix-header">
-          <span class="section-index mono-num">EXERCISES · {{ chapter.exercises.length }} TASKS</span>
-          <h2 class="section-heading">动手练习</h2>
+        <div class="appendix-group-banner">
+          <span class="appendix-group-kicker">练习与自测</span>
+          <span class="appendix-group-sub">通过误区复盘、思考题与动手练习巩固本章核心概念</span>
         </div>
 
-        <div class="exercise-stack">
-          <div
-            v-for="(ex, eIdx) in chapter.exercises"
-            :key="eIdx"
-            class="exercise-item"
-          >
-            <p class="exercise-prompt">
-              <span class="exercise-num mono-num">0{{ eIdx + 1 }}</span>
-              <span>
-                <template v-for="(run, rIdx) in parseInlineCode(ex.prompt)" :key="rIdx">
+        <!-- Chapter-End Pitfalls Summary -->
+        <section
+          v-if="chapter.pitfallsSummary && chapter.pitfallsSummary.length > 0"
+          class="appendix-subblock"
+        >
+          <div class="appendix-header">
+            <span class="section-index">常见误区</span>
+            <h2 class="section-heading">常见误区速览</h2>
+          </div>
+
+          <dl class="pitfalls-summary-list">
+            <div
+              v-for="(item, idx) in chapter.pitfallsSummary"
+              :key="idx"
+              class="pitfalls-summary-item"
+            >
+              <dt class="summary-dt">
+                <AlertTriangle :size="14" class="summary-warn-icon" />
+                <span>
+                  <template v-for="(run, rIdx) in parseInlineCode(item.title)" :key="rIdx">
+                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <template v-else>{{ run.text }}</template>
+                  </template>
+                </span>
+              </dt>
+              <dd class="summary-dd">
+                <template v-for="(run, rIdx) in parseInlineCode(item.detail)" :key="rIdx">
                   <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
                   <template v-else>{{ run.text }}</template>
                 </template>
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- Interactive Quizzes -->
+        <section
+          v-if="chapter.quizzes && chapter.quizzes.length > 0"
+          :id="`ch-${chapter.id}-quizzes`"
+          :data-section-anchor="`ch-${chapter.id}-quizzes`"
+          class="appendix-subblock"
+        >
+          <div class="appendix-header appendix-header--row">
+            <div>
+              <span class="section-index mono-num">
+                自测 · {{ chapter.quizzes.length }} 题<template v-if="chapterQuizStats.answered > 0">（已答 {{ chapterQuizStats.answered }}/{{ chapterQuizStats.total }}，正确 {{ chapterQuizStats.correct }}）</template>
               </span>
-            </p>
-
-            <div class="exercise-controls">
-              <button
-                type="button"
-                class="btn-ghost"
-                @click="toggleExHint(eIdx)"
-              >
-                <Lightbulb :size="13" />
-                <span>{{ openExHints[eIdx] ? '隐藏思路提示' : '思路提示' }}</span>
-              </button>
-
-              <button
-                type="button"
-                class="btn-ghost"
-                @click="toggleExSolution(eIdx)"
-              >
-                <Code2 :size="13" />
-                <span>{{ openExSolutions[eIdx] ? '收起参考解答' : '参考解答' }}</span>
-              </button>
-
-              <button
-                v-if="ex.ghciCode"
-                type="button"
-                class="btn-secondary"
-                @click="emit('load-ghci', ex.ghciCode, `${chapter.partNumber} 练习 0${eIdx + 1}`)"
-              >
-                <Play :size="13" />
-                <span>载入 GHCi 试跑</span>
-              </button>
+              <h2 class="section-heading">自测思考题</h2>
             </div>
 
-            <p v-if="openExHints[eIdx]" class="exercise-hint">
-              <strong>提示：</strong>{{ ex.hint }}
-            </p>
-            <div v-if="openExSolutions[eIdx]" class="exercise-solution">
-              <span class="solution-label mono-num">参考解答</span>
-              <p class="solution-text">{{ ex.solution }}</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- V3 Knowledge Enrichment 1: GHC Language Extensions -->
-      <section
-        v-if="chapterKnowledge && chapterKnowledge.ghcExtensions.length > 0"
-        :id="`ch-${chapter.id}-extensions`"
-        :data-section-anchor="`ch-${chapter.id}-extensions`"
-        class="prose-col chapter-appendix reveal-block"
-      >
-        <div class="appendix-header">
-          <span class="section-index mono-num">GHC USER'S GUIDE · {{ chapterKnowledge.ghcExtensions.length }} EXTENSIONS</span>
-          <h2 class="section-heading">GHC 常用扩展速览</h2>
-        </div>
-
-        <div class="ext-grid">
-          <article
-            v-for="ext in chapterKnowledge.ghcExtensions"
-            :key="ext.name"
-            class="ext-card"
-          >
-            <div class="ext-head">
-              <div class="ext-title-row">
-                <Sliders :size="14" class="ext-icon" />
-                <h3 class="ext-name mono-num">{{ ext.name }}</h3>
-              </div>
-              <span class="ext-status mono-num">{{ ext.status }}</span>
-            </div>
-
-            <div class="ext-meta-row mono-num">
-              <code class="ext-pragma">{{ ext.pragma }}</code>
-              <span class="ext-since">自 {{ ext.since }}</span>
-            </div>
-
-            <p class="ext-summary">{{ ext.summary }}</p>
-
-            <pre class="ext-code"><code>{{ ext.example }}</code></pre>
-          </article>
-        </div>
-      </section>
-
-      <!-- V3 Knowledge Enrichment 2: HaskellWiki Deep Insights (Misunderstandings & Space Leaks) -->
-      <section
-        v-if="chapterKnowledge && chapterKnowledge.deepInsights.length > 0"
-        :id="`ch-${chapter.id}-insights`"
-        :data-section-anchor="`ch-${chapter.id}-insights`"
-        class="prose-col chapter-appendix reveal-block"
-      >
-        <div class="appendix-header">
-          <span class="section-index mono-num">HASKELLWIKI DEEP NOTES · 工程与语义深化</span>
-          <h2 class="section-heading">常见误区与性能陷阱（HaskellWiki 精选）</h2>
-        </div>
-
-        <div class="insight-stack">
-          <aside
-            v-for="(insight, idx) in chapterKnowledge.deepInsights"
-            :key="idx"
-            class="insight-card"
-            :class="{
-              'insight-card--leak': insight.tag === '空间泄漏',
-              'insight-card--mis': insight.tag === '常见误区',
-            }"
-          >
-            <div class="insight-head">
-              <span class="insight-tag mono-num">{{ insight.tag }}</span>
-              <span class="insight-source mono-num">{{ insight.source }}</span>
-            </div>
-
-            <h3 class="insight-title">
-              <Sparkles v-if="insight.tag === '工程实践'" :size="15" class="insight-title-icon" />
-              <AlertTriangle v-else :size="15" class="insight-title-icon" />
-              <span>{{ insight.title }}</span>
-            </h3>
-
-            <p class="insight-body">{{ insight.body }}</p>
-
-            <pre v-if="insight.code" class="insight-code"><code>{{ insight.code }}</code></pre>
-          </aside>
-        </div>
-      </section>
-
-      <!-- V3 Knowledge Enrichment 3: Related Interactive Labs (Reduction & Typeclass Graph) -->
-      <section
-        v-if="
-          chapterKnowledge &&
-          (chapterKnowledge.relatedReductionIds.length > 0 ||
-            chapterKnowledge.relatedTypeclassIds.length > 0)
-        "
-        class="prose-col chapter-appendix reveal-block"
-      >
-        <div class="appendix-header">
-          <span class="section-index mono-num">INTERACTIVE CROSS-LINKS · 交互式推演与图谱</span>
-          <h2 class="section-heading">关联交互实验（等式归约 & 类型类图谱）</h2>
-        </div>
-
-        <div class="crosslink-groups">
-          <div
-            v-if="chapterKnowledge.relatedReductionIds.length > 0"
-            class="crosslink-group"
-          >
-            <span class="crosslink-kicker mono-num">等式归约步进场景</span>
-            <div class="crosslink-pills">
-              <button
-                v-for="rid in chapterKnowledge.relatedReductionIds"
-                :key="rid"
-                type="button"
-                class="crosslink-pill crosslink-pill--reduction"
-                @click="emit('open-reduction', rid)"
-              >
-                <StepForward :size="14" class="pill-icon" />
-                <span class="pill-text">
-                  <strong>{{ REDUCTION_SCENARIO_META[rid].title }}</strong>
-                  <span class="pill-sub mono-num">{{ REDUCTION_SCENARIO_META[rid].subtitle }}</span>
-                </span>
-                <ArrowUpRight :size="13" class="pill-arrow" />
-              </button>
-            </div>
-          </div>
-
-          <div
-            v-if="chapterKnowledge.relatedTypeclassIds.length > 0"
-            class="crosslink-group"
-          >
-            <span class="crosslink-kicker mono-num">类型类图谱节点（点击查看定律与实例）</span>
-            <div class="crosslink-pills">
-              <button
-                v-for="tid in chapterKnowledge.relatedTypeclassIds"
-                :key="tid"
-                type="button"
-                class="crosslink-pill crosslink-pill--typeclass"
-                @click="emit('open-typeclass', tid)"
-              >
-                <Network :size="13" class="pill-icon" />
-                <span class="pill-mono mono-num">{{ tid }}</span>
-                <span class="pill-desc">{{ TYPECLASS_NODE_META[tid] }}</span>
-                <ArrowUpRight :size="12" class="pill-arrow" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- V3 Knowledge Enrichment 4: Curated Related H-99 Problems -->
-      <section
-        v-if="chapterKnowledge && chapterKnowledge.relatedH99.length > 0"
-        :id="`ch-${chapter.id}-h99`"
-        :data-section-anchor="`ch-${chapter.id}-h99`"
-        class="prose-col chapter-appendix reveal-block"
-      >
-        <div class="appendix-header">
-          <span class="section-index mono-num">NINETY-NINE HASKELL PROBLEMS · {{ chapterKnowledge.relatedH99.length }} PROBLEMS</span>
-          <h2 class="section-heading">本章相关 H-99 练习</h2>
-        </div>
-
-        <div class="h99-card-grid">
-          <button
-            v-for="prob in chapterKnowledge.relatedH99"
-            :key="prob.id"
-            type="button"
-            class="h99-link-card"
-            @click="emit('open-h99', prob.id)"
-          >
-            <div class="h99-card-top">
-              <span class="h99-id-badge mono-num">{{ formatH99Badge(prob.id) }}</span>
-              <span class="h99-cat">{{ prob.categoryZh }}</span>
-              <span class="h99-diff mono-num">{{ formatDifficultyLabel(prob.difficulty) }}</span>
-            </div>
-
-            <div class="h99-title-row">
-              <Trophy :size="14" class="h99-trophy" />
-              <span class="h99-title">{{ prob.title }}</span>
-            </div>
-
-            <p class="h99-why">{{ prob.why }}</p>
-
-            <span class="h99-cta mono-num">
-              <span>进入 H-99 练习场作答</span>
-              <ArrowUpRight :size="12" />
-            </span>
-          </button>
-        </div>
-      </section>
-
-      <!-- Chapter Footer: Related Hackage Chips, Mark Complete, Prev/Next Navigation -->
-      <footer class="prose-col chapter-footer reveal-block">
-        <div v-if="relatedSignatures.length > 0" class="footer-hackage">
-          <span class="footer-kicker mono-num">RELATED HACKAGE SIGNATURES · 点击在 GHCi 查询 :t</span>
-          <div class="hackage-chips">
             <button
-              v-for="sig in relatedSignatures"
-              :key="sig.id"
+              v-if="chapterQuizStats.answered > 0"
               type="button"
-              class="hackage-chip mono-num"
-              :title="`${sig.module} — ${sig.signature}`"
-              @click="queryHackageType(sig.name)"
+              class="btn-ghost quiz-reset-btn"
+              @click="resetChapterQuizzes"
             >
-              <span class="chip-name">{{ sig.name }}</span>
-              <span class="chip-mod">{{ sig.module.split('/')[0]?.trim() }}</span>
-              <ExternalLink :size="11" class="chip-icon" />
+              <RotateCcw :size="13" />
+              <span>重置本章作答</span>
             </button>
           </div>
-        </div>
 
+          <div class="quiz-stack">
+            <div
+              v-for="(quiz, qIdx) in chapter.quizzes"
+              :key="quiz.id"
+              class="quiz-card"
+            >
+              <div class="quiz-question-row">
+                <span class="quiz-num mono-num">Q{{ qIdx + 1 }}</span>
+                <p class="quiz-question">
+                  <template v-for="(run, rIdx) in parseInlineCode(quiz.question)" :key="rIdx">
+                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <template v-else>{{ run.text }}</template>
+                  </template>
+                </p>
+              </div>
+
+              <div class="quiz-options" role="radiogroup" :aria-label="`思考题 ${qIdx + 1}`">
+                <button
+                  v-for="(opt, oIdx) in quiz.options"
+                  :key="oIdx"
+                  type="button"
+                  role="radio"
+                  :aria-checked="selectedAnswers[quiz.id] === oIdx"
+                  class="quiz-option"
+                  :class="{
+                    'is-selected': selectedAnswers[quiz.id] === oIdx,
+                    'is-correct': selectedAnswers[quiz.id] !== undefined && oIdx === quiz.correctIndex,
+                    'is-wrong':
+                      selectedAnswers[quiz.id] === oIdx && oIdx !== quiz.correctIndex,
+                  }"
+                  @click="selectQuizOption(quiz.id, oIdx)"
+                >
+                  <span class="option-letter mono-num">{{ String.fromCharCode(65 + oIdx) }}</span>
+                  <span class="option-text">
+                    <template v-for="(run, rIdx) in parseInlineCode(opt)" :key="rIdx">
+                      <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                      <template v-else>{{ run.text }}</template>
+                    </template>
+                  </span>
+                  <CheckCircle2
+                    v-if="selectedAnswers[quiz.id] !== undefined && oIdx === quiz.correctIndex"
+                    :size="15"
+                    class="option-status-icon is-ok"
+                  />
+                  <XCircle
+                    v-else-if="selectedAnswers[quiz.id] === oIdx && oIdx !== quiz.correctIndex"
+                    :size="15"
+                    class="option-status-icon is-err"
+                  />
+                </button>
+              </div>
+
+              <div class="quiz-toolbar">
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  @click="toggleQuizHint(quiz.id)"
+                >
+                  <HelpCircle :size="14" />
+                  <span>{{ revealedHints[quiz.id] ? '收起提示' : '查看提示' }}</span>
+                </button>
+
+                <button
+                  v-if="quiz.codeCheck"
+                  type="button"
+                  class="btn-secondary"
+                  @click="emit('load-ghci', quiz.codeCheck, `思考题 Q${qIdx + 1} 验证`)"
+                >
+                  <Terminal :size="13" />
+                  <span>在 GHCi 验证</span>
+                </button>
+              </div>
+
+              <p v-if="revealedHints[quiz.id]" class="quiz-hint">
+                <strong>提示：</strong>{{ quiz.hint }}
+              </p>
+
+              <div
+                v-if="selectedAnswers[quiz.id] !== undefined"
+                class="quiz-explanation"
+                :class="
+                  selectedAnswers[quiz.id] === quiz.correctIndex
+                    ? 'quiz-explanation--ok'
+                    : 'quiz-explanation--wrong'
+                "
+              >
+                <p class="explanation-verdict">
+                  {{
+                    selectedAnswers[quiz.id] === quiz.correctIndex
+                      ? '回答正确。'
+                      : `正确答案是 ${String.fromCharCode(65 + quiz.correctIndex)}。`
+                  }}
+                </p>
+                <p class="explanation-body">{{ quiz.explanation }}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Hands-on Exercises -->
+        <section
+          v-if="chapter.exercises && chapter.exercises.length > 0"
+          :id="`ch-${chapter.id}-exercises`"
+          :data-section-anchor="`ch-${chapter.id}-exercises`"
+          class="appendix-subblock"
+        >
+          <div class="appendix-header">
+            <span class="section-index mono-num">练习 · {{ chapter.exercises.length }} 题</span>
+            <h2 class="section-heading">动手练习</h2>
+          </div>
+
+          <div class="exercise-stack">
+            <div
+              v-for="(ex, eIdx) in chapter.exercises"
+              :key="eIdx"
+              class="exercise-item"
+            >
+              <p class="exercise-prompt">
+                <span class="exercise-num mono-num">0{{ eIdx + 1 }}</span>
+                <span>
+                  <template v-for="(run, rIdx) in parseInlineCode(ex.prompt)" :key="rIdx">
+                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <template v-else>{{ run.text }}</template>
+                  </template>
+                </span>
+              </p>
+
+              <div class="exercise-controls">
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  @click="toggleExHint(eIdx)"
+                >
+                  <Lightbulb :size="13" />
+                  <span>{{ openExHints[eIdx] ? '隐藏思路提示' : '思路提示' }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  @click="toggleExSolution(eIdx)"
+                >
+                  <Code2 :size="13" />
+                  <span>{{ openExSolutions[eIdx] ? '收起参考解答' : '参考解答' }}</span>
+                </button>
+
+                <button
+                  v-if="ex.ghciCode"
+                  type="button"
+                  class="btn-secondary"
+                  @click="emit('load-ghci', ex.ghciCode, `${chapter.partNumber} 练习 0${eIdx + 1}`)"
+                >
+                  <Play :size="13" />
+                  <span>在 GHCi 试跑</span>
+                </button>
+              </div>
+
+              <p v-if="openExHints[eIdx]" class="exercise-hint">
+                <strong>提示：</strong>{{ ex.hint }}
+              </p>
+              <div v-if="openExSolutions[eIdx]" class="exercise-solution">
+                <span class="solution-label">参考解答</span>
+                <p class="solution-text">{{ ex.solution }}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Appendix Group 2: 延伸资料 (Collapsed by default with item count summary) -->
+      <section
+        v-if="hasResourcesGroup"
+        :id="`ch-${chapter.id}-resources`"
+        class="prose-col appendix-group appendix-group--resources reveal-block"
+        aria-label="延伸资料"
+      >
+        <details class="resources-disclosure" :open="resourcesOpen">
+          <summary
+            class="resources-summary"
+            :aria-expanded="resourcesOpen"
+            @click.prevent="toggleResources"
+          >
+            <div class="resources-summary-main">
+              <div class="resources-summary-title-row">
+                <Library :size="16" class="resources-icon" />
+                <span class="resources-title">延伸资料</span>
+                <span class="resources-count-badge mono-num">共 {{ resourceCounts.total }} 项</span>
+              </div>
+              <p class="resources-summary-meta">{{ resourceCounts.summaryText }}</p>
+            </div>
+            <span class="resources-toggle-cue">
+              <span>{{ resourcesOpen ? '收起' : '展开' }}</span>
+              <ChevronDown
+                :size="16"
+                class="resources-chevron"
+                :class="{ 'is-rotated': resourcesOpen }"
+              />
+            </span>
+          </summary>
+
+          <div class="resources-body">
+            <!-- 1: GHC Language Extensions -->
+            <section
+              v-if="chapterKnowledge && chapterKnowledge.ghcExtensions.length > 0"
+              :id="`ch-${chapter.id}-extensions`"
+              :data-section-anchor="`ch-${chapter.id}-extensions`"
+              class="resource-subblock"
+            >
+              <div class="appendix-header">
+                <span class="section-index mono-num">GHC 扩展 · {{ chapterKnowledge.ghcExtensions.length }} 项</span>
+                <h2 class="section-heading resource-heading">GHC 常用扩展</h2>
+              </div>
+
+              <div class="ext-grid">
+                <article
+                  v-for="ext in chapterKnowledge.ghcExtensions"
+                  :key="ext.name"
+                  class="ext-card"
+                >
+                  <div class="ext-head">
+                    <div class="ext-title-row">
+                      <Sliders :size="14" class="ext-icon" />
+                      <h3 class="ext-name mono-num">{{ ext.name }}</h3>
+                    </div>
+                    <span class="ext-status mono-num">{{ ext.status }}</span>
+                  </div>
+
+                  <div class="ext-meta-row mono-num">
+                    <code class="ext-pragma">{{ ext.pragma }}</code>
+                    <span class="ext-since">自 {{ ext.since }}</span>
+                  </div>
+
+                  <p class="ext-summary">{{ ext.summary }}</p>
+
+                  <pre class="ext-code"><code>{{ ext.example }}</code></pre>
+                </article>
+              </div>
+            </section>
+
+            <!-- 2: HaskellWiki Deep Notes -->
+            <section
+              v-if="chapterKnowledge && chapterKnowledge.deepInsights.length > 0"
+              :id="`ch-${chapter.id}-insights`"
+              :data-section-anchor="`ch-${chapter.id}-insights`"
+              class="resource-subblock"
+            >
+              <div class="appendix-header">
+                <span class="section-index">工程与语义参考</span>
+                <h2 class="section-heading resource-heading">HaskellWiki 深度笔记</h2>
+              </div>
+
+              <div class="insight-stack">
+                <aside
+                  v-for="(insight, idx) in chapterKnowledge.deepInsights"
+                  :key="idx"
+                  class="insight-card"
+                  :class="{
+                    'insight-card--leak': insight.tag === '空间泄漏',
+                    'insight-card--mis': insight.tag === '常见误区',
+                  }"
+                >
+                  <div class="insight-head">
+                    <span class="insight-tag mono-num">{{ insight.tag }}</span>
+                    <span class="insight-source mono-num">{{ insight.source }}</span>
+                  </div>
+
+                  <h3 class="insight-title">
+                    <Sparkles v-if="insight.tag === '工程实践'" :size="15" class="insight-title-icon" />
+                    <AlertTriangle v-else :size="15" class="insight-title-icon" />
+                    <span>{{ insight.title }}</span>
+                  </h3>
+
+                  <p class="insight-body">{{ insight.body }}</p>
+
+                  <pre v-if="insight.code" class="insight-code"><code>{{ insight.code }}</code></pre>
+                </aside>
+              </div>
+            </section>
+
+            <!-- 3: Related Interactive Labs -->
+            <section
+              v-if="
+                chapterKnowledge &&
+                (chapterKnowledge.relatedReductionIds.length > 0 ||
+                  chapterKnowledge.relatedTypeclassIds.length > 0)
+              "
+              class="resource-subblock"
+            >
+              <div class="appendix-header">
+                <span class="section-index">交互推演</span>
+                <h2 class="section-heading resource-heading">关联交互实验</h2>
+              </div>
+
+              <div class="crosslink-groups">
+                <div
+                  v-if="chapterKnowledge.relatedReductionIds.length > 0"
+                  class="crosslink-group"
+                >
+                  <span class="crosslink-kicker">等式归约步进场景</span>
+                  <div class="crosslink-pills">
+                    <button
+                      v-for="rid in chapterKnowledge.relatedReductionIds"
+                      :key="rid"
+                      type="button"
+                      class="crosslink-pill crosslink-pill--reduction"
+                      @click="emit('open-reduction', rid)"
+                    >
+                      <StepForward :size="14" class="pill-icon" />
+                      <span class="pill-text">
+                        <strong>{{ REDUCTION_SCENARIO_META[rid].title }}</strong>
+                        <span class="pill-sub mono-num">{{ REDUCTION_SCENARIO_META[rid].subtitle }}</span>
+                      </span>
+                      <ArrowUpRight :size="13" class="pill-arrow" />
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  v-if="chapterKnowledge.relatedTypeclassIds.length > 0"
+                  class="crosslink-group"
+                >
+                  <span class="crosslink-kicker">类型类图谱节点（点击查看定律与实例）</span>
+                  <div class="crosslink-pills">
+                    <button
+                      v-for="tid in chapterKnowledge.relatedTypeclassIds"
+                      :key="tid"
+                      type="button"
+                      class="crosslink-pill crosslink-pill--typeclass"
+                      @click="emit('open-typeclass', tid)"
+                    >
+                      <Network :size="13" class="pill-icon" />
+                      <span class="pill-mono mono-num">{{ tid }}</span>
+                      <span class="pill-desc">{{ TYPECLASS_NODE_META[tid] }}</span>
+                      <ArrowUpRight :size="12" class="pill-arrow" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 4: Curated Related H-99 Problems -->
+            <section
+              v-if="chapterKnowledge && chapterKnowledge.relatedH99.length > 0"
+              :id="`ch-${chapter.id}-h99`"
+              :data-section-anchor="`ch-${chapter.id}-h99`"
+              class="resource-subblock"
+            >
+              <div class="appendix-header">
+                <span class="section-index mono-num">H-99 题库 · {{ chapterKnowledge.relatedH99.length }} 题</span>
+                <h2 class="section-heading resource-heading">相关 H-99 练习</h2>
+              </div>
+
+              <div class="h99-card-grid">
+                <button
+                  v-for="prob in chapterKnowledge.relatedH99"
+                  :key="prob.id"
+                  type="button"
+                  class="h99-link-card"
+                  @click="emit('open-h99', prob.id)"
+                >
+                  <div class="h99-card-top">
+                    <span class="h99-id-badge mono-num">{{ formatH99Badge(prob.id) }}</span>
+                    <span class="h99-cat">{{ prob.categoryZh }}</span>
+                    <span class="h99-diff mono-num">{{ formatDifficultyLabel(prob.difficulty) }}</span>
+                  </div>
+
+                  <div class="h99-title-row">
+                    <Trophy :size="14" class="h99-trophy" />
+                    <span class="h99-title">{{ prob.title }}</span>
+                  </div>
+
+                  <p class="h99-why">{{ prob.why }}</p>
+
+                  <span class="h99-cta mono-num">
+                    <span>前往 H-99 作答</span>
+                    <ArrowUpRight :size="12" />
+                  </span>
+                </button>
+              </div>
+            </section>
+
+            <!-- 5: Related Hackage Signatures -->
+            <section
+              v-if="relatedSignatures.length > 0"
+              class="resource-subblock"
+            >
+              <div class="appendix-header">
+                <span class="section-index mono-num">Hackage 参考 · {{ relatedSignatures.length }} 项</span>
+                <h2 class="section-heading resource-heading">相关 Hackage 签名</h2>
+              </div>
+              <p class="hackage-helper-note">点击任意签名，直接在 GHCi 中运行 <code class="inline-code">:t</code> 查看类型。</p>
+              <div class="hackage-chips">
+                <button
+                  v-for="sig in relatedSignatures"
+                  :key="sig.id"
+                  type="button"
+                  class="hackage-chip mono-num"
+                  :title="`${sig.module} — ${sig.signature}`"
+                  @click="queryHackageType(sig.name)"
+                >
+                  <span class="chip-name">{{ sig.name }}</span>
+                  <span class="chip-mod">{{ sig.module.split('/')[0]?.trim() }}</span>
+                  <ExternalLink :size="11" class="chip-icon" />
+                </button>
+              </div>
+            </section>
+          </div>
+        </details>
+      </section>
+
+      <!-- Chapter Footer: Mark Complete & Prev/Next Navigation -->
+      <footer class="prose-col chapter-footer reveal-block">
         <div class="footer-complete-row">
           <button
             type="button"
@@ -906,7 +1221,7 @@ onUnmounted(() => {
             @click="emit('toggle-complete', chapter.id)"
           >
             <CheckCircle2 :size="16" />
-            <span>{{ isCompleted ? '本章已标记读完（点击取消）' : '标记本章已精读完成' }}</span>
+            <span>{{ isCompleted ? '已标记读完（点击取消）' : '标记本章已读完' }}</span>
           </button>
         </div>
 
@@ -966,7 +1281,7 @@ onUnmounted(() => {
   min-width: 0;
   box-sizing: border-box;
   margin-inline: auto;
-  margin-block: 1.85rem;
+  margin-block: var(--rhythm-block);
 }
 
 /* Asymmetric Scholarly Chapter Opener */
@@ -976,7 +1291,7 @@ onUnmounted(() => {
   min-width: 0;
   box-sizing: border-box;
   margin-inline: auto;
-  padding-bottom: 2.2rem;
+  padding-bottom: 2.35rem;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -1004,11 +1319,15 @@ onUnmounted(() => {
 
 .opener-title {
   font-family: var(--font-display);
-  font-size: clamp(2.15rem, 4.2vw, 3.15rem);
+  font-size: clamp(1.85rem, 4.4vw, 3.1rem);
   font-weight: 600;
-  line-height: 1.14;
-  letter-spacing: -0.024em;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
   color: var(--ink-primary);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  line-break: strict;
 }
 
 .opener-subtitle {
@@ -1137,42 +1456,51 @@ onUnmounted(() => {
 .reading-section {
   min-width: 0;
   max-width: 100%;
-  padding-top: clamp(2.4rem, 4.5vw, 3.4rem);
+  padding-top: var(--rhythm-section);
   scroll-margin-top: calc(var(--header-height) + 18px);
 }
 
 .reading-section + .reading-section {
   border-top: 1px solid var(--border-subtle);
-  margin-top: clamp(2.2rem, 4vw, 3rem);
+  margin-top: var(--rhythm-section);
 }
 
 .section-heading-wrap {
-  margin-bottom: 0.9rem;
+  margin-bottom: var(--rhythm-heading);
 }
 
 .section-index {
   display: inline-block;
-  font-size: 0.74rem;
-  letter-spacing: 0.06em;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
   color: var(--accent);
   font-weight: 600;
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.32rem;
 }
 
 .section-heading {
   font-family: var(--font-display);
-  font-size: clamp(1.55rem, 2.7vw, 2.05rem);
+  font-size: clamp(1.42rem, 2.6vw, 2rem);
   font-weight: 600;
-  line-height: 1.24;
-  letter-spacing: -0.018em;
+  line-height: 1.28;
+  letter-spacing: -0.016em;
   color: var(--ink-primary);
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  line-break: strict;
+}
+
+@supports (word-break: auto-phrase) {
+  .section-heading {
+    word-break: auto-phrase;
+  }
 }
 
 .section-lead {
-  font-size: 1.06rem;
-  line-height: 1.75;
+  font-size: 1.04rem;
+  line-height: 1.76;
   color: var(--ink-secondary);
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.3rem;
   padding-left: 0.95rem;
   border-left: 2px solid var(--border-strong);
 }
@@ -1180,7 +1508,7 @@ onUnmounted(() => {
 .prose-paragraphs {
   display: flex;
   flex-direction: column;
-  gap: 1.15rem;
+  gap: var(--rhythm-prose);
 }
 
 .prose-p {
@@ -1207,10 +1535,17 @@ onUnmounted(() => {
 }
 
 .plate-label {
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  font-size: 0.74rem;
+  letter-spacing: 0.03em;
   color: var(--accent);
   font-weight: 600;
+}
+
+.inline-label-icon {
+  flex-shrink: 0;
 }
 
 .contrast-title {
@@ -1575,16 +1910,307 @@ onUnmounted(() => {
   overflow-x: auto;
 }
 
-/* Chapter Appendix (Pitfalls Summary, Quizzes, Exercises) */
-.chapter-appendix {
-  margin-top: 3rem;
-  padding-top: 2.4rem;
+/* Chapter Closing: Takeaways & Next Chapter Preview */
+.chapter-closing {
+  margin-top: var(--rhythm-section);
+  padding-top: var(--rhythm-section);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.takeaways-plate {
+  padding: 1.2rem 1.3rem;
+  border-radius: var(--surface-card-radius);
+  border: 1px solid var(--surface-card-border);
+  border-left: 3px solid var(--accent);
+  background-color: var(--surface-card-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.takeaways-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.takeaways-hint {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.takeaways-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.takeaway-btn {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  align-items: flex-start;
+  gap: 0.62rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--ink-primary);
+  font-size: 0.92rem;
+  line-height: 1.66;
+  text-align: left;
+  transition: background-color 0.14s var(--ease-out-quart), border-color 0.14s var(--ease-out-quart);
+}
+
+.takeaway-btn:hover {
+  background-color: var(--bg-elevated);
+}
+
+.takeaway-btn.is-checked {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.takeaway-box {
+  margin-top: 0.2rem;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--bg-canvas);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-contrast);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.takeaway-btn.is-checked .takeaway-box {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+
+.takeaway-text {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.next-preview-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem 1.2rem;
+  padding: 1.05rem 1.25rem;
+  border-radius: var(--surface-card-radius);
+  border: 1px solid var(--surface-card-border);
+  background-color: var(--surface-card-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.next-preview-body {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.next-preview-text {
+  font-size: 0.91rem;
+  line-height: 1.7;
+  color: var(--ink-secondary);
+}
+
+.next-preview-cta {
+  flex-shrink: 0;
+}
+
+/* Appendix Groups (练习与自测 / 延伸资料) */
+.appendix-group {
+  margin-top: var(--rhythm-section);
+  padding-top: var(--rhythm-section);
   border-top: 1px solid var(--border-subtle);
   scroll-margin-top: calc(var(--header-height) + 18px);
 }
 
+.appendix-group-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.9rem;
+  padding-bottom: 1.15rem;
+  margin-bottom: 1.8rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.appendix-group-kicker {
+  font-family: var(--font-display);
+  font-size: 1.28rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.appendix-group-sub {
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+.appendix-subblock {
+  scroll-margin-top: calc(var(--header-height) + 18px);
+}
+
+.appendix-subblock + .appendix-subblock {
+  margin-top: 2.5rem;
+  padding-top: 2.2rem;
+  border-top: 1px dashed var(--border-subtle);
+}
+
 .appendix-header {
-  margin-bottom: 1.35rem;
+  margin-bottom: 1.25rem;
+}
+
+.appendix-header--row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+}
+
+.quiz-reset-btn {
+  font-size: 0.78rem;
+}
+
+/* Collapsible 延伸资料 Disclosure */
+.appendix-group--resources {
+  margin-top: 2.5rem;
+  padding-top: 0;
+  border-top: none;
+}
+
+.resources-disclosure {
+  border-radius: var(--surface-plate-radius);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-card-bg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.resources-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.05rem 1.25rem;
+  background-color: var(--surface-card-bg);
+  transition: background-color 0.16s var(--ease-out-quart);
+  user-select: none;
+}
+
+.resources-summary::-webkit-details-marker {
+  display: none;
+}
+
+.resources-summary:hover {
+  background-color: var(--bg-elevated);
+}
+
+.resources-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.resources-summary-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.resources-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.resources-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.resources-count-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.resources-summary-meta {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.resources-toggle-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.resources-chevron {
+  transition: transform 0.2s var(--ease-out-quart);
+}
+
+.resources-chevron.is-rotated {
+  transform: rotate(180deg);
+}
+
+.resources-body {
+  padding: 1.45rem 1.25rem 1.65rem;
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 2.15rem;
+}
+
+.resource-subblock {
+  min-width: 0;
+  scroll-margin-top: calc(var(--header-height) + 18px);
+}
+
+.resource-subblock + .resource-subblock {
+  padding-top: 1.9rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.resource-heading {
+  font-size: clamp(1.22rem, 2.2vw, 1.5rem);
+}
+
+.hackage-helper-note {
+  font-size: 0.83rem;
+  color: var(--ink-secondary);
+  margin-bottom: 0.8rem;
 }
 
 .pitfalls-summary-list {
@@ -2253,12 +2879,12 @@ onUnmounted(() => {
 
 /* Chapter Footer */
 .chapter-footer {
-  margin-top: 3.4rem;
+  margin-top: 2.75rem;
   padding-top: 2rem;
   border-top: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
-  gap: 1.75rem;
+  gap: 1.5rem;
 }
 
 .footer-kicker {
@@ -2384,7 +3010,11 @@ onUnmounted(() => {
   color: var(--ink-primary);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 768px) {
+  .monograph-reader {
+    padding: 1.55rem 1rem 4.25rem;
+  }
+
   .contrast-grid,
   .pitfall-code-grid,
   .chapter-pager,
@@ -2399,6 +3029,42 @@ onUnmounted(() => {
 
   .pager-spacer {
     display: none;
+  }
+
+  .goals-toggle,
+  .resources-summary,
+  .quiz-option,
+  .takeaway-btn,
+  .complete-toggle-btn,
+  .pager-btn,
+  .crosslink-pill,
+  .hackage-chip {
+    min-height: 44px;
+  }
+
+  .code-action-ghost,
+  .code-action-run {
+    min-height: 40px;
+    height: auto;
+    padding: 0.4rem 0.72rem;
+  }
+
+  .resources-summary {
+    align-items: flex-start;
+    padding: 0.95rem 1rem;
+  }
+
+  .resources-body {
+    padding: 1.15rem 0.9rem 1.35rem;
+  }
+
+  .takeaways-plate,
+  .next-preview-box,
+  .quiz-card,
+  .exercise-item,
+  .ext-card,
+  .insight-card {
+    padding: 0.95rem 1rem;
   }
 }
 </style>

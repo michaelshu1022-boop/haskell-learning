@@ -68,12 +68,12 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   <aside
     class="chapter-sidebar"
     :class="{ 'is-open': open }"
-    aria-label="教材章节书签目录"
+    aria-label="教材章节目录"
   >
     <div class="sidebar-inner">
       <div class="sidebar-head">
         <div class="sidebar-title-group">
-          <span class="sidebar-kicker mono-num">LYAH · 14 CHAPTERS</span>
+          <span class="sidebar-kicker">章节目录</span>
           <span class="sidebar-progress mono-num">
             已读 {{ completedIds.length }} / {{ chapters.length }}
           </span>
@@ -109,6 +109,7 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
               <button
                 type="button"
                 class="chapter-btn"
+                :title="ch.title"
                 :aria-current="ch.id === activeChapterId ? 'page' : undefined"
                 @click="handleChapterClick(ch.id)"
               >
@@ -137,6 +138,7 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
                   <button
                     type="button"
                     class="section-anchor-btn"
+                    :title="sec.heading"
                     :class="{ 'is-current': activeSectionId === (sec.id || `sec-${ch.id}-${sIdx}`) }"
                     @click="handleSectionClick(sec.id || `sec-${ch.id}-${sIdx}`)"
                   >
@@ -152,7 +154,7 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
                     @click="handleSectionClick(`ch-${ch.id}-quizzes`)"
                   >
                     <Hash :size="11" class="section-hash" />
-                    <span class="section-anchor-text">互动思考题 ({{ ch.quizzes.length }})</span>
+                    <span class="section-anchor-text">自测思考题 ({{ ch.quizzes.length }})</span>
                   </button>
                 </li>
                 <li v-if="ch.exercises && ch.exercises.length > 0" class="section-node">
@@ -222,9 +224,9 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 }
 
 .sidebar-kicker {
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
-  color: var(--ink-muted);
+  font-size: 0.76rem;
+  letter-spacing: 0.02em;
+  color: var(--ink-secondary);
   font-weight: 600;
 }
 
@@ -237,8 +239,8 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 .sidebar-close-mobile {
   display: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -290,15 +292,15 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   width: 100%;
   display: grid;
   grid-template-columns: 1.55rem minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   gap: 0.4rem;
-  padding: 0.44rem 0.5rem;
+  padding: 0.46rem 0.5rem;
   border-radius: var(--radius-sm);
   border: none;
   background: transparent;
   color: var(--ink-secondary);
   font-size: 0.84rem;
-  line-height: 1.35;
+  line-height: 1.4;
   text-align: left;
   transition: background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart);
 }
@@ -315,6 +317,7 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 }
 
 .chapter-num {
+  margin-top: 0.14rem;
   font-size: 0.73rem;
   color: var(--ink-muted);
 }
@@ -325,9 +328,12 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 }
 
 .chapter-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  word-break: break-word;
 }
 
 .completion-mark {
@@ -335,6 +341,7 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   place-items: center;
   width: 14px;
   height: 14px;
+  margin-top: 0.22rem;
   border-radius: 50%;
   border: 1px solid var(--border-strong);
   color: transparent;
@@ -407,7 +414,7 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
     position: fixed;
     inset: 0;
     z-index: 70;
-    background: rgba(15, 17, 21, 0.36);
+    background: var(--backdrop-scrim, rgba(26, 27, 30, 0.42));
     backdrop-filter: blur(2px);
   }
 
@@ -442,6 +449,16 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 
   .sidebar-close-mobile {
     display: grid;
+  }
+
+  .chapter-btn {
+    min-height: 42px;
+    padding: 0.54rem 0.55rem;
+  }
+
+  .section-anchor-btn {
+    min-height: 40px;
+    padding: 0.42rem 0.45rem;
   }
 }
 

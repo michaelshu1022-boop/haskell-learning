@@ -48,6 +48,7 @@ export interface CodeSnippet {
   title: string;
   description: string;
   code: string;
+  displayCode?: string; // optional formatted multi-line version for reading while `code` stays directly runnable in GHCi
   typeQuery?: string; // optional expression for :t
   expectedOutput?: string;
 }
@@ -151,6 +152,8 @@ export interface Chapter {
   hackageRefs: string[]; // ids into hackageSignatures
   sections: ChapterSection[];
   pitfallsSummary?: { title: string; detail: string }[];
+  takeaways?: string[]; // 3-5 self-check takeaway statements at chapter close
+  nextChapterPreview?: string; // one-sentence bridge into the next chapter
   quizzes: QuizQuestion[];
   exercises: ChapterExercise[];
 }

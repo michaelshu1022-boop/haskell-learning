@@ -51,6 +51,14 @@ h5 {
   margin: 0;
   color: var(--ink-primary);
   font-weight: 600;
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  line-break: strict;
 }
 
 p {
@@ -74,6 +82,28 @@ samp {
   font-family: var(--font-mono);
 }
 
+pre {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.55em;
+  padding: 0.12rem 0.42rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
 button,
 input,
 select,
@@ -82,13 +112,14 @@ textarea {
   color: inherit;
 }
 
-button {
+button,
+summary {
   cursor: pointer;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
 }
 
 /* Screen-reader utility */
@@ -194,23 +225,41 @@ button {
   cursor: not-allowed;
 }
 
-/* Inline prose code styling */
+/* Inline prose code styling — consistent subtle gap around CJK prose */
 .inline-code {
   font-family: var(--font-mono);
   font-size: 0.87em;
-  padding: 0.1em 0.36em;
+  padding: 0.08em 0.36em;
+  margin-inline: 0.18em;
   border-radius: 4px;
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   color: var(--ink-primary);
   overflow-wrap: anywhere;
+  vertical-align: baseline;
+}
+
+.inline-code:first-child {
+  margin-inline-start: 0;
+}
+
+.inline-code:last-child {
+  margin-inline-end: 0;
+}
+
+/* Unified Editorial Surface Primitives */
+.editorial-card {
+  background-color: var(--surface-card-bg);
+  border: 1px solid var(--surface-card-border);
+  border-radius: var(--surface-card-radius);
+  box-shadow: var(--shadow-card);
 }
 
 /* Dark Ink Code Surface */
 .code-surface {
   background-color: var(--bg-code);
   color: var(--ink-code);
-  border-radius: var(--radius-md);
+  border-radius: var(--surface-plate-radius);
   border: 1px solid var(--border-code);
   font-family: var(--font-mono);
 }
@@ -237,11 +286,12 @@ button {
 }
 
 /* Mobile touch-target & reduced motion guarantees */
-@media (max-width: 767px) {
+@media (max-width: 768px) {
   .btn-primary,
   .btn-secondary,
   .btn-ghost {
     min-height: 44px;
+    min-width: 44px;
   }
 }
 

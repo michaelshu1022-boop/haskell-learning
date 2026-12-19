@@ -167,7 +167,7 @@ export async function evaluateHaskell(
   ) {
     const res = evaluateOfflineHaskell(rawCode, options.command);
     if (targetEngine === 'haskell-playground' && parsed.command === 'info') {
-      res.fallbackNotice = 'Play API 不直接提供 :info，已由内置 GHC 9.x 权威签名库即时返回。';
+      res.fallbackNotice = 'Play API 不直接提供 :info，已由内置 GHC 9.x 签名库即时返回。';
     }
     return res;
   }
@@ -211,7 +211,7 @@ export async function evaluateHaskell(
     return {
       ok: false,
       stdout: '',
-      stderr: `连接桥接服务失败：${err instanceof Error ? err.message : String(err)}。请运行 npm run dev:ghci 或切换至内置离线引擎。`,
+      stderr: `连接外部 GHCi 服务失败：${err instanceof Error ? err.message : String(err)}。可切换至「自动路由」或「内置离线引擎」继续运行。`,
       engine: targetEngine,
       elapsedMs: 0,
     };

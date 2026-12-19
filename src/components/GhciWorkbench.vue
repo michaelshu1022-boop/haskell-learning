@@ -78,6 +78,37 @@ const PRESET_CHIPS: { label: string; code: string; command?: GhciCommand }[] = [
   { label: ':info Monad', code: ':info Monad', command: 'info' },
 ];
 
+const STARTER_EXAMPLES: {
+  tag: string;
+  code: string;
+  desc: string;
+  command?: GhciCommand;
+}[] = [
+  {
+    tag: '表达式求值',
+    code: 'take 6 (foldr (:) [] [1..])',
+    desc: '在无限列表上惰性右折叠，按需取前 6 项',
+  },
+  {
+    tag: '类型推导 :t',
+    code: ':t foldr',
+    desc: '查看右折叠的多态类型签名与 Foldable 约束',
+    command: 'type',
+  },
+  {
+    tag: 'Kind 查询 :k',
+    code: ':k Maybe',
+    desc: '检查类型构造子 Maybe 的高阶 Kind',
+    command: 'kind',
+  },
+  {
+    tag: '定义查询 :info',
+    code: ':info Monad',
+    desc: '查看 Monad 的超类约束、核心方法与常见实例',
+    command: 'info',
+  },
+];
+
 const health = ref<GhciHealthStatus>({
   bridgeOnline: false,
   detectedMode: 'builtin-offline',
@@ -109,12 +140,12 @@ const activeEngineMeta = computed(() => ENGINE_META[effectiveEngine.value]);
 
 const engineStatusTooltip = computed(() => {
   if (effectiveEngine.value === 'local-ghci') {
-    return `已连接本地沙盒 GHCi${health.value.ghcVersion ? ` (GHC ${health.value.ghcVersion})` : ''}，直接运行宿主机真实 ghci (-XSafe)。`;
+    return `当前连接本地沙盒 GHCi${health.value.ghcVersion ? ` (GHC ${health.value.ghcVersion})` : ''}，支持完整 GHC 语法与原生 :t / :k / :info。`;
   }
   if (effectiveEngine.value === 'haskell-playground') {
-    return `已连接本地桥接服务，转发至官方 play.haskell.org (GHC ${health.value.ghcVersion ?? '9.x'})。若离线或限流将自动回退离线引擎。`;
+    return `当前连接官方 Haskell Playground (GHC ${health.value.ghcVersion ?? '9.x'})；若网络受限或超时会自动回退至内置离线引擎。`;
   }
-  return '当前为内置零依赖离线求值与类型推导引擎。如需启用本地真实 GHCi 或官方 Playground 桥接，请在项目目录运行：npm run dev:ghci（或 npm run dev:full）。';
+  return '当前使用浏览器内置求值与类型推导引擎：支持 Prelude / base 常用纯函数、惰性列表、高阶函数、Monad、多行定义与 :t / :k / :info；不执行宿主机文件或网络 IO。';
 });
 
 const refreshHealth = async () => {
@@ -405,11 +436,11 @@ onUnmounted(() => {
               type="button"
               class="ghci-probe-btn"
               :disabled="probing"
-              title="重新探测本地 /api/ghci/health 桥接服务"
+              title="重新检测可用的运行引擎"
               @click="refreshHealth"
             >
               <RefreshCw :size="13" :class="{ 'is-spinning': probing }" />
-              <span>{{ probing ? '探测中' : '重测' }}</span>
+              <span>{{ probing ? '检测中' : '重测' }}</span>
             </button>
           </div>
 
@@ -419,38 +450,36 @@ onUnmounted(() => {
               <option value="auto">自动路由 ({{ activeEngineMeta.shortLabel }})</option>
               <option value="builtin-offline">内置离线引擎 (0ms)</option>
               <option value="haskell-playground" :disabled="!health.bridgeOnline">
-                Haskell Playground{{ health.bridgeOnline ? '' : ' (需启动 dev:ghci)' }}
+                Haskell Playground{{ health.bridgeOnline ? '' : ' (当前未连接)' }}
               </option>
               <option
                 value="local-ghci"
                 :disabled="!(health.bridgeOnline && health.localGhciAvailable)"
               >
-                本地沙盒 GHCi{{ health.localGhciAvailable ? '' : ' (未检测到 ghci)' }}
+                本地沙盒 GHCi{{ health.localGhciAvailable ? '' : ' (当前环境不可用)' }}
               </option>
             </select>
           </label>
         </div>
 
-        <!-- Collapsible Engine Explanation & Startup Guide -->
+        <!-- Collapsible Engine Capabilities & Boundaries Panel -->
         <div v-if="showEngineGuide" class="ghci-guide-panel">
           <p class="ghci-guide-desc">{{ engineStatusTooltip }}</p>
           <div class="ghci-guide-tiers">
             <div class="tier-row">
-              <span class="tier-tag mono-num">Tier 1</span>
-              <span>本地沙盒 GHCi（需本机安装 <code>ghc</code> + 运行 <code>npm run dev:ghci</code>）</span>
+              <span class="tier-tag mono-num">支持</span>
+              <span>
+                Prelude / base 常用纯函数、惰性无限列表、高阶函数与 Monad、多行 <code>let</code> 定义，以及
+                <code>:t</code>、<code>:k</code>、<code>:info</code>、<code>:help</code>、<code>:reset</code>。
+              </span>
             </div>
             <div class="tier-row">
-              <span class="tier-tag mono-num">Tier 2</span>
-              <span>官方 Haskell Playground 真实 GHC 9.x（运行 <code>npm run dev:ghci</code> 自动桥接）</span>
-            </div>
-            <div class="tier-row">
-              <span class="tier-tag mono-num">Tier 3</span>
-              <span>浏览器零依赖离线求值与 Hindley-Milner 类型推导引擎（当前开箱即用）</span>
+              <span class="tier-tag mono-num">边界</span>
+              <span>
+                浏览器离线引擎不执行宿主机文件读写或网络 IO，也不加载外部 Hackage 包；当运行环境接入真实 GHC 桥接时会自动切换。
+              </span>
             </div>
           </div>
-          <p class="ghci-guide-cmd mono-num">
-            一键联启命令：<code>npm run dev:full</code>（前端 + 127.0.0.1:4177 桥接服务）
-          </p>
         </div>
 
         <!-- Quick-load Preset Chips -->
@@ -474,15 +503,41 @@ onUnmounted(() => {
           <div class="terminal-banner">
             <div class="banner-line">
               <Terminal :size="14" class="banner-icon" />
-              <span>GHCi Interactive Session · {{ activeEngineMeta.label }}</span>
+              <span>GHCi 交互会话 · {{ activeEngineMeta.label }}</span>
             </div>
             <p class="banner-hint">
-              支持惰性无限列表（如 <code>take 6 (foldr (:) [] [1..])</code>）、高阶函数、Monad、<code>:t</code>、<code>:k</code>、<code>:info</code> 与 <code>:help</code>。
+              支持纯函数求值、惰性列表、多行定义与 <code>:t</code> / <code>:k</code> / <code>:info</code> / <code>:help</code> / <code>:reset</code>（不执行宿主机文件或网络 IO）。
             </p>
           </div>
 
-          <div v-if="entries.length === 0" class="terminal-empty">
-            <p class="mono-num">ghci&gt; <span class="empty-placeholder">点击上方快捷示例，或在下方输入表达式后按 Ctrl+Enter 运行</span></p>
+          <div v-if="entries.length === 0" class="terminal-starter" aria-label="快捷上手示例">
+            <div class="starter-header">
+              <span class="starter-title">点一条示例直接运行</span>
+              <span class="starter-summary">
+                覆盖表达式求值、类型推导 <code>:t</code>、Kind 查询 <code>:k</code> 与类型类定义 <code>:info</code>
+              </span>
+            </div>
+
+            <div class="starter-grid">
+              <button
+                v-for="item in STARTER_EXAMPLES"
+                :key="item.code"
+                type="button"
+                class="starter-card"
+                @click="handlePresetClick({ label: item.code, code: item.code, command: item.command })"
+              >
+                <div class="starter-card-top">
+                  <span class="starter-tag mono-num">{{ item.tag }}</span>
+                  <Play :size="12" class="starter-run-icon" aria-hidden="true" />
+                </div>
+                <code class="starter-code mono-num">ghci&gt; {{ item.code }}</code>
+                <span class="starter-desc">{{ item.desc }}</span>
+              </button>
+            </div>
+
+            <p class="starter-foot mono-num">
+              或在下方编辑器输入任意表达式，按 Ctrl+Enter 运行，↑ / ↓ 翻阅命令历史
+            </p>
           </div>
 
           <article
@@ -981,16 +1036,118 @@ onUnmounted(() => {
   border-radius: 4px;
 }
 
-.terminal-empty {
-  padding: 0.6rem 0.25rem;
-  font-size: 0.8rem;
-  color: rgba(230, 234, 240, 0.6);
+.terminal-starter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+  padding: 0.85rem 0.9rem;
+  border-radius: var(--radius-sm, 6px);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(230, 234, 240, 0.16);
 }
 
-.empty-placeholder {
-  color: rgba(230, 234, 240, 0.48);
-  font-family: var(--font-sans, sans-serif);
+.starter-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.starter-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #f3f6fa;
+}
+
+.starter-summary {
+  font-size: 0.74rem;
+  color: rgba(230, 234, 240, 0.72);
+  line-height: 1.5;
+}
+
+.starter-summary code {
+  color: #a8d5cb;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 0.04rem 0.28rem;
+  border-radius: 3px;
+}
+
+.starter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.55rem;
+}
+
+.starter-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid rgba(230, 234, 240, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e6eaf0;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.13s ease;
+}
+
+.starter-card:hover {
+  border-color: rgba(110, 196, 178, 0.6);
+  background: rgba(110, 196, 178, 0.12);
+}
+
+.starter-card:active,
+.preset-chip:active,
+.ghci-btn-run:active:not(:disabled),
+.ghci-btn-type:active:not(:disabled),
+.ghci-btn-ghost:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.starter-card-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.starter-tag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #a8d5cb;
+}
+
+.starter-run-icon {
+  color: rgba(230, 234, 240, 0.52);
+  transition: color 0.14s ease, transform 0.14s ease;
+}
+
+.starter-card:hover .starter-run-icon {
+  color: #a8d5cb;
+  transform: translateX(1px);
+}
+
+.starter-code {
   font-size: 0.78rem;
+  color: #f3f6fa;
+  word-break: break-word;
+}
+
+.starter-desc {
+  font-size: 0.72rem;
+  color: rgba(230, 234, 240, 0.64);
+  line-height: 1.45;
+}
+
+.starter-foot {
+  margin: 0;
+  font-size: 0.71rem;
+  color: rgba(230, 234, 240, 0.54);
 }
 
 .repl-entry {
@@ -1001,6 +1158,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  animation: ghci-entry-in 0.15s ease;
 }
 
 .repl-entry--error {
@@ -1328,15 +1486,37 @@ onUnmounted(() => {
   transform: translateX(100%);
 }
 
+@keyframes ghci-entry-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ghci-drawer,
   .ghci-fade-enter-active,
   .ghci-fade-leave-active,
   .ghci-slide-enter-active,
   .ghci-slide-leave-active,
+  .starter-card,
+  .preset-chip,
+  .repl-entry,
   .is-spinning {
     transition: none;
     animation: none;
+  }
+
+  .starter-card:active,
+  .preset-chip:active,
+  .ghci-btn-run:active:not(:disabled),
+  .ghci-btn-type:active:not(:disabled),
+  .ghci-btn-ghost:active {
+    transform: none;
   }
 }
 </style>

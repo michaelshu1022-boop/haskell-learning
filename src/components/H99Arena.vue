@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import {
   Search,
   X,
@@ -31,6 +31,8 @@ import {
   Trash2,
   Wand2,
   RefreshCw,
+  History,
+  ArrowRight,
 } from 'lucide-vue-next';
 import {
   probeGhciHealth,
@@ -79,6 +81,7 @@ interface TestCaseOutcome {
 
 interface VerificationResult {
   kind: 'pass' | 'mismatch' | 'offline-checklist' | 'error' | 'empty';
+  errorTag?: '语法或类型错误' | '结果不一致';
   headline: string;
   detail: string;
   engine?: GhciEngineMode;
@@ -88,6 +91,7 @@ interface VerificationResult {
 
 const STATUS_STORAGE_KEY = 'haskell-v3-h99-status';
 const DRAFTS_STORAGE_KEY = 'haskell-v3-h99-drafts';
+const LAST_PROBLEM_STORAGE_KEY = 'haskell-v4-h99-last';
 
 const REDUCTION_LABELS: Record<ReductionScenarioId, string> = {
   'lazy-sharing': '惰性求值与 Thunk 共享',
@@ -167,6 +171,7 @@ const mobileDrawerOpen = ref(false);
 // Persisted progress & drafts
 const statusMap = ref<Record<string, ProblemStatus>>({});
 const draftsMap = ref<Record<string, string>>({});
+const lastVisitedProblemId = ref<string | null>(null);
 
 // Workspace interactive state
 const hintLevelByProblem = ref<Record<string, number>>({});
@@ -181,6 +186,7 @@ const detectedGhciVersion = ref<string | undefined>(undefined);
 
 const workspaceRef = ref<HTMLElement | null>(null);
 const railListRef = ref<HTMLElement | null>(null);
+const searchInputRef = ref<HTMLInputElement | null>(null);
 
 function loadStorage<T>(key: string, fallback: T): T {
   try {
@@ -199,6 +205,31 @@ function saveStorage(key: string, value: unknown) {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Ignore quota / private browsing errors
+  }
+}
+
+function loadLastProblemId(): string | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_PROBLEM_STORAGE_KEY);
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+      const parsed = JSON.parse(trimmed);
+      return typeof parsed === 'string' && parsed.trim() ? parsed.trim() : null;
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastProblemId(id: string) {
+  lastVisitedProblemId.value = id;
+  try {
+    window.localStorage.setItem(LAST_PROBLEM_STORAGE_KEY, id);
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -253,7 +284,13 @@ async function fetchDataset() {
 onMounted(() => {
   statusMap.value = loadStorage<Record<string, ProblemStatus>>(STATUS_STORAGE_KEY, {});
   draftsMap.value = loadStorage<Record<string, string>>(DRAFTS_STORAGE_KEY, {});
+  lastVisitedProblemId.value = loadLastProblemId();
+  window.addEventListener('keydown', handleGlobalKeydown);
   fetchDataset();
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown);
 });
 
 const allProblems = computed<H99Problem[]>(() => dataset.value?.problems ?? []);
@@ -349,6 +386,37 @@ const nextProblem = computed<H99Problem | null>(() => {
   return null;
 });
 
+const resumeProblem = computed<H99Problem | null>(() => {
+  const id = lastVisitedProblemId.value;
+  if (!id) return null;
+  return allProblems.value.find((p) => p.id === id) ?? null;
+});
+
+const recommendedNextProblem = computed<{ problem: H99Problem; outsideFilter: boolean } | null>(() => {
+  const list = filteredProblems.value;
+  if (list.length > 0) {
+    const startIdx = activeFilteredIndex.value >= 0 ? activeFilteredIndex.value + 1 : 0;
+    for (let offset = 0; offset < list.length; offset++) {
+      const cand = list[(startIdx + offset) % list.length];
+      if (statusMap.value[cand.id] !== 'solved' && cand.id !== activeProblem.value?.id) {
+        return { problem: cand, outsideFilter: false };
+      }
+    }
+    // If the only unsolved item in filter is the current problem, still pick the first unsolved in filter
+    const firstInFilter = list.find((p) => statusMap.value[p.id] !== 'solved');
+    if (firstInFilter) {
+      return { problem: firstInFilter, outsideFilter: false };
+    }
+  }
+  const fallback = allProblems.value.find((p) => statusMap.value[p.id] !== 'solved');
+  return fallback ? { problem: fallback, outsideFilter: true } : null;
+});
+
+const firstMismatchCase = computed<TestCaseOutcome | null>(() => {
+  if (!verifyResult.value || verifyResult.value.kind !== 'mismatch') return null;
+  return verifyResult.value.cases?.find((c) => !c.matched) ?? null;
+});
+
 const currentDraft = computed<string>({
   get() {
     const id = activeProblem.value?.id;
@@ -433,6 +501,7 @@ function selectProblemById(rawId: string, resetFiltersIfHidden = false) {
   if (!match) return;
 
   selectedProblemId.value = match.id;
+  saveLastProblemId(match.id);
   solutionsOpen.value = false;
   activeSolutionIndex.value = 0;
   verifyResult.value = null;
@@ -452,6 +521,50 @@ function selectProblemById(rawId: string, resetFiltersIfHidden = false) {
   nextTick(() => {
     workspaceRef.value?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
+}
+
+function handleResumeLast() {
+  if (!resumeProblem.value) return;
+  selectProblemById(resumeProblem.value.id, true);
+}
+
+function handleRecommendNext() {
+  const rec = recommendedNextProblem.value;
+  if (!rec) return;
+  selectProblemById(rec.problem.id, rec.outsideFilter);
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return target.isContentEditable;
+}
+
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (isEditableElement(e.target)) return;
+
+  if ((e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey) || (e.altKey && e.key === 'ArrowLeft')) {
+    if (prevProblem.value) {
+      e.preventDefault();
+      selectProblemById(prevProblem.value.id, false);
+    }
+    return;
+  }
+
+  if ((e.key === ']' && !e.metaKey && !e.ctrlKey && !e.altKey) || (e.altKey && e.key === 'ArrowRight')) {
+    if (nextProblem.value) {
+      e.preventDefault();
+      selectProblemById(nextProblem.value.id, false);
+    }
+    return;
+  }
+
+  if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    searchInputRef.value?.focus();
+    searchInputRef.value?.select();
+  }
 }
 
 watch(
@@ -793,6 +906,23 @@ function needsFullGhc(code: string, problem: H99Problem): boolean {
   return false;
 }
 
+function isSyntaxOrTypeError(stderr: string, problem: H99Problem): boolean {
+  if (!stderr) return false;
+  if (
+    /语法错误|词法错误|类型错误|模式匹配语法错误|未闭合|无效的字符|Lambda 表达式|do 块|Parse error|Couldn't match|No instance for|Type mismatch|期望 Bool|期望 Enum|需要二元组|Exception:|divide by zero|negative index|求值步数超出上限/i.test(
+      stderr,
+    )
+  ) {
+    return true;
+  }
+  // If the primary target function itself is reported undefined, treat as a user code error
+  const targetName = inferPrimarySignature(problem).name;
+  if (targetName && stderr.includes(`‘${targetName}’`)) {
+    return true;
+  }
+  return false;
+}
+
 async function runVerification() {
   const problem = activeProblem.value;
   if (!problem) return;
@@ -802,7 +932,7 @@ async function runVerification() {
     verifyResult.value = {
       kind: 'pass',
       headline: '概念辨析题已标记掌握',
-      detail: '本题侧重类型系统证明或算法复杂度分析，已完成概念思考并记入通关进度。',
+      detail: '本题侧重类型系统证明或算法复杂度分析，已完成思考并记入进度。',
     };
     return;
   }
@@ -864,8 +994,9 @@ async function runVerification() {
       if (firstError) {
         verifyResult.value = {
           kind: 'error',
-          headline: 'GHCi 编译或运行未通过',
-          detail: '请检查类型签名、模式匹配或缩进语法，也可点击下方渐进提示排查。',
+          errorTag: '语法或类型错误',
+          headline: '语法或类型检查未通过',
+          detail: '代码未能通过编译或运行时检查，请核对类型签名、模式匹配或缩进语法。',
           engine: usedEngine,
           stderr: firstError,
         };
@@ -874,15 +1005,17 @@ async function runVerification() {
         verifyResult.value = {
           kind: 'pass',
           headline: `校验通过（${outcomes.length} 组示例全部匹配）`,
-          detail: `已通过 ${ENGINE_META[usedEngine].shortLabel}${detectedGhciVersion.value ? ` (GHC ${detectedGhciVersion.value})` : ''} 自动验证，并标记为已通过！`,
+          detail: `已通过 ${ENGINE_META[usedEngine].shortLabel}${detectedGhciVersion.value ? ` (GHC ${detectedGhciVersion.value})` : ''} 自动验证，并标记为已通过。`,
           engine: usedEngine,
           cases: outcomes,
         };
       } else {
+        const firstFailIdx = outcomes.findIndex((o) => !o.matched);
         verifyResult.value = {
           kind: 'mismatch',
-          headline: '示例输出存在差异',
-          detail: '代码可以正常求值，但部分示例结果与预期不同，请对照下列差异排查边界条件。',
+          errorTag: '结果不一致',
+          headline: `结果不一致（第 ${firstFailIdx + 1} 组示例未匹配）`,
+          detail: '代码可以正常求值，但输出与示例期望不同。请先核对下方首个不一致示例。',
           engine: usedEngine,
           cases: outcomes,
         };
@@ -932,18 +1065,33 @@ async function runVerification() {
           verifyResult.value = {
             kind: 'pass',
             headline: `离线纯函数校验通过（${outcomes.length} 组示例匹配）`,
-            detail: '内置浏览器惰性求值引擎已验证你的实现与示例输出一致，自动为你标记为已通过！',
+            detail: '内置浏览器求值引擎已验证你的实现与示例输出一致，已标记为已通过。',
             engine: 'builtin-offline',
             cases: outcomes,
           };
           return;
         }
+        const firstFailIdx = outcomes.findIndex((o) => !o.matched);
         verifyResult.value = {
           kind: 'mismatch',
-          headline: '离线求值输出与示例不一致',
-          detail: '你的代码已在浏览器内置离线引擎成功运行，但输出与示例存在差异：',
+          errorTag: '结果不一致',
+          headline: `结果不一致（第 ${firstFailIdx + 1} 组示例未匹配）`,
+          detail: '代码已在内置离线引擎正常运行，但返回值与期望不一致，请对比下方输入、期望与实际输出。',
           engine: 'builtin-offline',
           cases: outcomes,
+        };
+        return;
+      }
+
+      // Distinguish genuine syntax/type/runtime errors from unsupported GHC features
+      if (isSyntaxOrTypeError(runtimeErr, problem)) {
+        verifyResult.value = {
+          kind: 'error',
+          errorTag: '语法或类型错误',
+          headline: '语法或类型错误',
+          detail: '求值前或求值中检测到语法、类型或运行时错误，请对照下方诊断信息修改后再试。',
+          engine: 'builtin-offline',
+          stderr: runtimeErr,
         };
         return;
       }
@@ -951,9 +1099,9 @@ async function runVerification() {
       // Offline evaluator couldn't parse advanced GHC syntax/features -> graceful self-check mode
       verifyResult.value = {
         kind: 'offline-checklist',
-        headline: '静态离线自查模式',
+        headline: '当前使用静态自查模式',
         detail:
-          '你的代码使用了高阶语法、模块导入或自定义数据结构等完整 GHC 特性（当前未连接本地 GHCi 代理）。可使用下方交互式自查清单核验，或在本地运行 npm run dev:full 开启真实 GHC 校验。',
+          '你的代码包含外部模块、语言扩展或完整 GHC 特性，超出了内置纯函数引擎的范围。可使用下方自查清单逐项核验，或送入 GHCi 工作台分段测试。',
         engine: 'builtin-offline',
         stderr: runtimeErr || undefined,
       };
@@ -966,11 +1114,11 @@ async function runVerification() {
       headline:
         problem.specialKind === 'io-random'
           ? '随机 / IO 题静态自查模式'
-          : '静态离线自查模式',
+          : '当前使用静态自查模式',
       detail:
         problem.specialKind === 'io-random'
-          ? '本题涉及随机源或 IO 副作用，在线静态托管环境不直接执行 IO。建议将核心纯函数逻辑拆离并用下方清单自查，或在本地运行 npm run dev:full 实时执行。'
-          : '本题未提供单一确定性纯输出示例，或需要完整 GHC 模块环境。请结合下方自查清单与社区多解法完成核验！',
+          ? '本题涉及随机源或 IO 副作用，浏览器离线引擎不执行宿主机 IO。建议将核心算法拆为纯函数并通过下方清单自查。'
+          : '本题没有单一确定性纯输出示例，或需要完整 GHC 模块环境。请结合下方自查清单与社区多解法完成核验。',
       engine: 'builtin-offline',
     };
   } finally {
@@ -1017,44 +1165,68 @@ const activeSolution = computed(() => {
 </script>
 
 <template>
-  <section class="h99-arena" aria-label="H-99 函数式刷题练习场">
-    <!-- Top Editorial Banner + Progress -->
+  <section class="h99-arena" aria-label="H-99 练习场">
+    <!-- Top Editorial Banner + Slim Hairline Progress -->
     <header class="h99-hero">
       <div class="h99-hero-copy">
-        <span class="h99-eyebrow">H-99 PRACTICE ARENA · NINETY-NINE HASKELL PROBLEMS</span>
-        <h1 class="h99-title">H-99 函数式刷题闯关练习场</h1>
+        <span class="h99-eyebrow">HaskellWiki 经典 88 题</span>
+        <h1 class="h99-title">H-99 练习场</h1>
         <p class="h99-subtitle">
-          完整收录 HaskellWiki 经典 88 道练习题，覆盖列表递归、数论、霍夫曼编码、二叉树、多叉树与图算法。用纯函数思维独立求解，再对照社区多解法提炼惯用法。
+          在这里挑选题目编写 Haskell 解法、运行示例校验并按需展开三级提示；草稿与通过状态会自动保存在本地。
         </p>
       </div>
 
-      <div class="h99-progress-card" aria-label="通关进度统计">
-        <div class="h99-progress-top">
-          <div class="h99-progress-numbers">
-            <span class="h99-progress-solved">{{ solvedCount }}</span>
-            <span class="h99-progress-total">/ {{ allProblems.length || 88 }} 已通过</span>
+      <div class="h99-hero-side">
+        <div class="h99-progress-inline" aria-label="练习进度">
+          <div class="h99-progress-row">
+            <span class="h99-progress-text">
+              已通过 <strong class="mono-num">{{ solvedCount }} / {{ allProblems.length || 88 }}</strong>
+            </span>
+            <span v-if="attemptedCount > 0" class="h99-progress-sep" aria-hidden="true">·</span>
+            <span v-if="attemptedCount > 0" class="h99-progress-muted">尝试中 {{ attemptedCount }}</span>
+            <span class="h99-progress-pct mono-num">{{ progressPercent }}%</span>
           </div>
-          <span class="h99-progress-pct">{{ progressPercent }}%</span>
+          <div
+            class="h99-progress-track"
+            role="progressbar"
+            :aria-valuenow="solvedCount"
+            aria-valuemin="0"
+            :aria-valuemax="allProblems.length || 88"
+          >
+            <div class="h99-progress-fill" :style="{ width: `${progressPercent}%` }" />
+          </div>
         </div>
-        <div
-          class="h99-progress-track"
-          role="progressbar"
-          :aria-valuenow="solvedCount"
-          aria-valuemin="0"
-          :aria-valuemax="allProblems.length || 88"
-        >
-          <div class="h99-progress-fill" :style="{ width: `${progressPercent}%` }" />
-        </div>
-        <div class="h99-progress-meta">
-          <span class="h99-meta-item">
-            <span class="h99-dot h99-dot--ok" />
-            已通关 {{ solvedCount }}
-          </span>
-          <span class="h99-meta-item">
-            <span class="h99-dot h99-dot--attempted" />
-            尝试中 {{ attemptedCount }}
-          </span>
-          <span class="h99-meta-item h99-meta-muted">本地自动保存</span>
+
+        <div v-if="!loading && dataset" class="h99-quick-actions">
+          <button
+            v-if="resumeProblem"
+            type="button"
+            class="h99-btn h99-btn--subtle"
+            :title="`回到上次打开的 ${formatProblemCode(resumeProblem.id)}：${resumeProblem.title}`"
+            @click="handleResumeLast"
+          >
+            <History :size="14" />
+            <span>继续上次 {{ formatProblemCode(resumeProblem.id) }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="h99-btn h99-btn--outline"
+            :disabled="!recommendedNextProblem"
+            :title="
+              recommendedNextProblem
+                ? `跳转到未通过题目 ${formatProblemCode(recommendedNextProblem.problem.id)}`
+                : '全部题目均已通过'
+            "
+            @click="handleRecommendNext"
+          >
+            <span>{{
+              recommendedNextProblem
+                ? `推荐下一题 (${formatProblemCode(recommendedNextProblem.problem.id)})`
+                : '全部已通过'
+            }}</span>
+            <ArrowRight :size="14" />
+          </button>
         </div>
       </div>
     </header>
@@ -1133,10 +1305,11 @@ const activeSolution = computed(() => {
           <div class="h99-search-wrap">
             <Search :size="15" class="h99-search-icon" />
             <input
+              ref="searchInputRef"
               v-model="searchQuery"
               type="search"
               class="h99-search-input"
-              placeholder="搜索题号 (P01 / 54A)、标题、关键词或签名…"
+              placeholder="搜索题号 (P01 / 54A)、标题、关键词或签名…（按 / 聚焦）"
               aria-label="搜索 H-99 题目"
             />
             <button
@@ -1190,6 +1363,10 @@ const activeSolution = computed(() => {
                 已通过
               </button>
             </div>
+
+            <span class="h99-kbd-hint mono-num" aria-label="键盘快捷键提示">
+              <kbd>[</kbd><kbd>]</kbd> 切题 · <kbd>/</kbd> 搜索
+            </span>
 
             <!-- Mobile rail toggle -->
             <button
@@ -1397,13 +1574,13 @@ const activeSolution = computed(() => {
                 <Info :size="18" />
               </div>
               <div class="h99-special-body">
-                <h3>概念辨析与类型即证明思考题</h3>
+                <h3>概念辨析与类型证明思考题</h3>
                 <p>
-                  这道题在 Haskell 中属于里程碑式的概念/类型思考题
+                  这道题在 Haskell 中属于经典的概念或类型思考题
                   <template v-if="activeProblem.noSolutionNote">
                     （原题标注：<code>{{ activeProblem.noSolutionNote }}</code>）
                   </template>
-                  ：例如在静态代数数据类型下，非法树结构在编译期即被类型系统排除（类型即证明），或本题旨在比较两种算法的时间复杂度而非单一函数提交。请在下方梳理你的分析结论，思考完毕后即可标记掌握。
+                  ：例如在静态代数数据类型下，非法树结构在编译期即被类型系统排除，或本题旨在比较两种算法的时间复杂度而非单一函数提交。请在下方梳理你的分析结论，思考完毕后即可标记掌握。
                 </p>
                 <div class="h99-special-actions">
                   <button
@@ -1433,7 +1610,7 @@ const activeSolution = computed(() => {
               <div class="h99-special-body">
                 <h3>随机与 I/O 交互练习提示</h3>
                 <p>
-                  本题涉及随机数生成（如 <code>System.Random</code>）或终端表格输出。连接本地 GHCi 代理（运行 <code>npm run dev:full</code>）后可在线实时求值；在纯静态离线模式下，建议将核心逻辑写成纯函数（传入 <code>StdGen</code> 或返回 <code>String</code>）并通过下方的<strong>离线自查清单</strong>完成核验。
+                  本题涉及随机数生成（如 <code>System.Random</code>）或终端输出。内置浏览器离线引擎不直接执行宿主机 IO，建议将核心逻辑写成纯函数（显式传入 <code>StdGen</code> 或返回 <code>String</code>），并通过下方的<strong>离线自查清单</strong>完成核验。
                 </p>
               </div>
             </div>
@@ -1612,9 +1789,37 @@ const activeSolution = computed(() => {
                 />
                 <Sparkles v-else :size="18" />
                 <div class="h99-result-titles">
-                  <strong>{{ verifyResult.headline }}</strong>
+                  <div class="h99-result-title-row">
+                    <strong>{{ verifyResult.headline }}</strong>
+                    <span
+                      v-if="verifyResult.errorTag"
+                      class="h99-error-kind-tag"
+                      :class="verifyResult.kind === 'error' ? 'is-syntax' : 'is-mismatch'"
+                    >
+                      {{ verifyResult.errorTag }}
+                    </span>
+                  </div>
                   <p>{{ verifyResult.detail }}</p>
                 </div>
+              </div>
+
+              <!-- Structured First Mismatch Comparison (Input / Expected / Actual) -->
+              <div v-if="firstMismatchCase" class="h99-first-mismatch">
+                <div class="h99-mismatch-label">首个不一致示例</div>
+                <dl class="h99-diff-grid">
+                  <div class="h99-diff-row">
+                    <dt>输入</dt>
+                    <dd><code>{{ firstMismatchCase.expr }}</code></dd>
+                  </div>
+                  <div class="h99-diff-row is-expected">
+                    <dt>期望</dt>
+                    <dd><code>{{ firstMismatchCase.expected || '（无固定期望输出）' }}</code></dd>
+                  </div>
+                  <div class="h99-diff-row is-actual">
+                    <dt>实际</dt>
+                    <dd><code>{{ firstMismatchCase.actual || '（空输出）' }}</code></dd>
+                  </div>
+                </dl>
               </div>
 
               <!-- Evaluated Case Diff List -->
@@ -1626,20 +1831,20 @@ const activeSolution = computed(() => {
                   :class="c.matched ? 'is-pass' : 'is-fail'"
                 >
                   <div class="h99-case-expr">
-                    <span class="h99-case-badge">{{ c.matched ? 'PASS' : 'DIFF' }}</span>
+                    <span class="h99-case-badge">{{ c.matched ? '通过' : '不一致' }}</span>
                     <code>λ&gt; {{ c.expr }}</code>
                   </div>
                   <div class="h99-case-outputs">
-                    <div class="h99-case-io">
-                      <span class="h99-case-lbl">实际输出</span>
-                      <code>{{ c.actual }}</code>
-                    </div>
                     <div v-if="!c.matched && c.expected" class="h99-case-io">
-                      <span class="h99-case-lbl">期望输出</span>
+                      <span class="h99-case-lbl">期望</span>
                       <code>{{ c.expected }}</code>
                     </div>
+                    <div class="h99-case-io">
+                      <span class="h99-case-lbl">实际</span>
+                      <code>{{ c.actual }}</code>
+                    </div>
                     <div v-if="c.inferredType" class="h99-case-io">
-                      <span class="h99-case-lbl">推导类型</span>
+                      <span class="h99-case-lbl">类型</span>
                       <code>{{ c.inferredType }}</code>
                     </div>
                   </div>
@@ -2060,10 +2265,10 @@ const activeSolution = computed(() => {
 /* Editorial Hero Banner */
 .h99-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 310px;
-  gap: 1.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  gap: 1.4rem;
   align-items: end;
-  padding-bottom: 1.5rem;
+  padding-bottom: 1.35rem;
   margin-bottom: 1.25rem;
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -2071,18 +2276,18 @@ const activeSolution = computed(() => {
 .h99-eyebrow {
   display: inline-block;
   font-family: var(--font-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
   color: var(--accent);
-  margin-bottom: 0.5rem;
+  font-weight: 600;
+  margin-bottom: 0.4rem;
 }
 
 .h99-title {
-  margin: 0 0 0.5rem;
+  margin: 0 0 0.45rem;
   font-family: var(--font-display);
-  font-size: clamp(1.75rem, 3.2vw, 2.4rem);
-  font-weight: 500;
+  font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+  font-weight: 600;
   line-height: 1.18;
   letter-spacing: -0.01em;
   color: var(--ink-primary);
@@ -2091,102 +2296,90 @@ const activeSolution = computed(() => {
 .h99-subtitle {
   margin: 0;
   max-width: 64ch;
-  font-size: 0.94rem;
-  line-height: 1.65;
+  font-size: 0.92rem;
+  line-height: 1.66;
   color: var(--ink-secondary);
 }
 
-/* Progress Card */
-.h99-progress-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 1rem 1.15rem;
-  box-shadow: var(--shadow-paper);
+/* Slim Hairline Progress & Quick Actions (De-KPI) */
+.h99-hero-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
-.h99-progress-top {
+.h99-progress-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.h99-progress-row {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.55rem;
-}
-
-.h99-progress-numbers {
-  display: flex;
-  align-items: baseline;
-  gap: 0.35rem;
-}
-
-.h99-progress-solved {
-  font-family: var(--font-mono);
-  font-size: 1.55rem;
-  font-weight: 600;
-  line-height: 1;
-  color: var(--accent);
-}
-
-.h99-progress-total {
+  gap: 0.4rem;
   font-size: 0.82rem;
   color: var(--ink-secondary);
+}
+
+.h99-progress-text strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.h99-progress-sep {
+  opacity: 0.45;
+}
+
+.h99-progress-muted {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
 }
 
 .h99-progress-pct {
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--ink-secondary);
+  margin-left: auto;
+  font-size: 0.76rem;
+  color: var(--ink-muted);
 }
 
 .h99-progress-track {
   width: 100%;
-  height: 7px;
+  height: 3px;
   border-radius: 999px;
-  background: var(--bg-elevated);
+  background: var(--border-subtle);
   overflow: hidden;
-  margin-bottom: 0.65rem;
 }
 
 .h99-progress-fill {
   height: 100%;
   border-radius: 999px;
   background: var(--accent);
-  transition: width 0.35s var(--ease-out-quart);
+  transition: width 0.28s var(--ease-out-quart);
 }
 
-.h99-progress-meta {
+.h99-quick-actions {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  font-size: 0.76rem;
-  color: var(--ink-secondary);
+  align-items: center;
+  gap: 0.45rem;
 }
 
-.h99-meta-item {
+.h99-kbd-hint {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-}
-
-.h99-meta-muted {
-  margin-left: auto;
+  gap: 0.24rem;
+  font-size: 0.71rem;
   color: var(--ink-muted);
 }
 
-.h99-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-}
-
-.h99-dot--ok {
-  background: var(--semantic-ok);
-}
-
-.h99-dot--attempted {
-  background: var(--semantic-warn);
+.h99-kbd-hint kbd {
+  padding: 0.04rem 0.32rem;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
 }
 
 /* Filter Bar */
@@ -3741,6 +3934,160 @@ const activeSolution = computed(() => {
 
   .h99-cross-label {
     padding-top: 0;
+  }
+
+  .h99-kbd-hint {
+    display: none;
+  }
+}
+
+/* V4 Verification Diff & Micro-interactions */
+.h99-result-box {
+  animation: h99-fade-in 0.16s var(--ease-out-quart);
+}
+
+.h99-result-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.2rem;
+}
+
+.h99-result-title-row strong {
+  margin-bottom: 0;
+}
+
+.h99-error-kind-tag {
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+}
+
+.h99-error-kind-tag.is-syntax {
+  background: var(--semantic-error-soft);
+  color: var(--semantic-error);
+  border: 1px solid rgba(166, 52, 52, 0.28);
+}
+
+.h99-error-kind-tag.is-mismatch {
+  background: var(--semantic-warn-soft);
+  color: var(--semantic-warn);
+  border: 1px solid var(--semantic-warn-border);
+}
+
+.h99-first-mismatch {
+  margin-top: 0.8rem;
+  padding: 0.78rem 0.88rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+}
+
+.h99-mismatch-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--semantic-error);
+  margin-bottom: 0.48rem;
+}
+
+.h99-diff-grid {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+}
+
+.h99-diff-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  padding: 0.28rem 0.48rem;
+  border-radius: 4px;
+  background: var(--bg-canvas);
+}
+
+.h99-diff-row dt {
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.h99-diff-row dd {
+  margin: 0;
+  overflow-x: auto;
+}
+
+.h99-diff-row dd code {
+  font-family: var(--font-mono);
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+.h99-diff-row.is-expected {
+  background: var(--semantic-ok-soft);
+}
+
+.h99-diff-row.is-expected dt {
+  color: var(--semantic-ok);
+}
+
+.h99-diff-row.is-actual {
+  background: var(--semantic-error-soft);
+}
+
+.h99-diff-row.is-actual dt {
+  color: var(--semantic-error);
+}
+
+.h99-btn:active:not(:disabled),
+.h99-cat-pill:active,
+.h99-seg-btn:active,
+.h99-icon-btn:active:not(:disabled),
+.h99-status-btn:active,
+.h99-sol-tab:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+@keyframes h99-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .h99-result-box,
+  .h99-skel-pill,
+  .h99-skel-row,
+  .h99-skel-line,
+  .h99-skel-block {
+    animation: none;
+  }
+
+  .h99-progress-fill,
+  .h99-cat-pill,
+  .h99-seg-btn,
+  .h99-hint-tier,
+  .h99-sol-tab,
+  .h99-link-chip {
+    transition: none;
+  }
+
+  .h99-btn:active:not(:disabled),
+  .h99-cat-pill:active,
+  .h99-seg-btn:active,
+  .h99-icon-btn:active:not(:disabled),
+  .h99-status-btn:active,
+  .h99-sol-tab:active {
+    transform: none;
   }
 }
 </style>

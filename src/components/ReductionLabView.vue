@@ -6,11 +6,14 @@ import {
   Code2,
   Film,
   ArrowRight,
+  Check,
 } from 'lucide-vue-next';
 import type { AnimationId, ReductionScenarioId } from '../types/haskell';
 import {
   REDUCTION_SCENARIOS,
   getReductionScenario,
+  getScenarioProgressSummary,
+  type ReductionScenario,
 } from '../data/reductionScenarios';
 import ReductionStepper from './ReductionStepper.vue';
 import ManimEmbed from './ManimEmbed.vue';
@@ -39,6 +42,23 @@ watch(
 );
 
 const activeScenario = computed(() => getReductionScenario(activeScenarioId.value));
+
+const totalProgress = computed(() => {
+  let completedVariants = 0;
+  let totalVariants = 0;
+  let correctPredictions = 0;
+  for (const item of REDUCTION_SCENARIOS) {
+    const summary = getScenarioProgressSummary(item);
+    completedVariants += summary.completedVariants;
+    totalVariants += summary.totalVariants;
+    correctPredictions += summary.correctPredictions;
+  }
+  return { completedVariants, totalVariants, correctPredictions };
+});
+
+function scenarioProgress(item: ReductionScenario) {
+  return getScenarioProgressSummary(item);
+}
 
 const H99_LABELS: Record<string, string> = {
   '1': 'P01 列表末元素',
@@ -82,13 +102,24 @@ function handleLoadGhci(code: string, label?: string) {
     <!-- Editorial Header -->
     <header class="lab-header">
       <div class="lab-header-copy">
-        <span class="lab-kicker mono-num">
-          <Sigma :size="13" :stroke-width="1.9" />
-          <span>EQUATIONAL REASONING &amp; EVALUATION LAB</span>
-        </span>
-        <h1 class="lab-title">等式归约与求值步进实验室</h1>
+        <div class="lab-kicker-row">
+          <span class="lab-kicker mono-num">
+            <Sigma :size="13" :stroke-width="1.9" />
+            <span>等式推理与求值步进</span>
+          </span>
+          <span
+            v-if="totalProgress.completedVariants > 0 || totalProgress.correctPredictions > 0"
+            class="lab-progress-inline mono-num"
+          >
+            已完成 {{ totalProgress.completedVariants }} / {{ totalProgress.totalVariants }} 组
+            <template v-if="totalProgress.correctPredictions > 0">
+              · 预测答对 {{ totalProgress.correctPredictions }} 次
+            </template>
+          </span>
+        </div>
+        <h1 class="lab-title">等式归约步进</h1>
         <p class="lab-lead">
-          纯函数式编程最强大的心智工具是<strong>等式推理（Equational Reasoning）</strong>：每一步求值都是合法的数学替换。挑选下方六个经典场景，逐拍观察红线高亮的活跃 Redex、Call-by-Need 堆共享、`seq` 强制 WHNF 与 `do` 语法脱糖。
+          在这里逐步观察表达式如何按等式规则改写，也可以开启「预测模式」先判断下一步规则再揭晓结果。覆盖惰性共享、<code>fold</code> 对比、<code>do</code> 语法去糖与共递归六个场景。
         </p>
       </div>
 
@@ -99,14 +130,31 @@ function handleLoadGhci(code: string, label?: string) {
           :key="item.id"
           type="button"
           class="scenario-tab"
-          :class="{ 'is-active': activeScenarioId === item.id }"
+          :class="{
+            'is-active': activeScenarioId === item.id,
+            'is-done': scenarioProgress(item).allCompleted,
+          }"
           :aria-pressed="activeScenarioId === item.id"
           @click="activeScenarioId = item.id"
         >
           <span class="scenario-tab-top">
             <span class="scenario-num mono-num">{{ item.num }}</span>
-            <span class="scenario-count mono-num">
-              {{ item.variants.length > 1 ? `${item.variants.length} 变体` : '共递归' }}
+            <span class="scenario-status-group">
+              <span
+                v-if="scenarioProgress(item).allCompleted"
+                class="scenario-done-badge"
+                title="本场景全部变体已演练完成"
+              >
+                <Check :size="11" />
+              </span>
+              <span
+                v-else-if="scenarioProgress(item).completedVariants > 0"
+                class="scenario-partial-dot"
+                :title="`已完成 ${scenarioProgress(item).completedVariants} / ${scenarioProgress(item).totalVariants} 变体`"
+              />
+              <span class="scenario-count mono-num">
+                {{ item.variants.length > 1 ? `${item.variants.length} 变体` : '共递归' }}
+              </span>
             </span>
           </span>
           <span class="scenario-name">{{ item.shortTitle }}</span>
@@ -163,16 +211,16 @@ function handleLoadGhci(code: string, label?: string) {
     </section>
 
     <!-- Preserved Manim Mathematical Animation Cinema -->
-    <section class="manim-cinema" aria-label="Manim 数学动画剧场">
+    <section class="manim-cinema" aria-label="Manim 演算短片">
       <div class="cinema-header">
         <div class="cinema-copy">
           <span class="cinema-kicker mono-num">
             <Film :size="13" />
-            <span>MANIM MATHEMATICAL CINEMA · 3 PLATES</span>
+            <span>演算短片 · 3 支</span>
           </span>
-          <h2 class="cinema-title">Manim 数学动画剧场</h2>
+          <h2 class="cinema-title">Manim 演算短片</h2>
           <p class="cinema-lead">
-            搭配上方交互步进器，通过三部 Manim 预渲染演算短片从全局视角观察 Fold 归约树、范畴抽象态射与 Zipper 树焦点演化。
+            搭配上方交互步进器，通过三支预渲染短片从整体视角观察 Fold 归约树、范畴抽象态射与 Zipper 树焦点移动。
           </p>
         </div>
       </div>
@@ -437,6 +485,66 @@ function handleLoadGhci(code: string, label?: string) {
   font-size: 0.9rem;
   line-height: 1.72;
   color: var(--ink-secondary);
+}
+
+.lab-kicker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.9rem;
+}
+
+.lab-progress-inline {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.lab-lead code {
+  font-size: 0.86em;
+  padding: 0.06em 0.32em;
+  border-radius: 4px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+}
+
+.scenario-tab:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.scenario-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.scenario-done-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background-color: var(--semantic-ok-soft);
+  color: var(--semantic-ok);
+}
+
+.scenario-partial-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background-color: var(--semantic-ok);
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scenario-tab,
+  .h99-pill {
+    transition: none;
+  }
+
+  .scenario-tab:active {
+    transform: none;
+  }
 }
 
 .cinema-grid {

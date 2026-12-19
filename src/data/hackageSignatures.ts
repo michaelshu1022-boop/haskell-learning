@@ -355,7 +355,7 @@ export const hackageSignatures: HackageSignature[] = [
     hackageUrl: 'https://hackage.haskell.org/package/transformers/docs/Control-Monad-Trans-State.html',
     category: 'monad',
     summary:
-      '纯函数式状态线程化抽象，本质上是包装函数 s -> (a, s)。通过 get、put、modify 在无可变变量的前提下优雅组合栈操作、伪随机数生成器等有状态流程。',
+      '纯函数式状态传递抽象，内部封装状态转换函数 s -> (a, s)。通过 get、put、modify 在不引入可变变量的前提下组合栈操作、伪随机数生成器等有状态流程。',
   },
 ];
 

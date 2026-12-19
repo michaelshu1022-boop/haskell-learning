@@ -1484,7 +1484,7 @@ function simulateFoldlPrime(config: FoldSimulationConfig): FoldAlgorithmTrace {
         ? `得到 ${accVal}，但左嵌套 (++) 仍有 O(n²) 扫描成本，字符串拼接推荐 foldr。`
         : config.operator === 'cons'
           ? `O(1) 辅助空间反转列表得 ${accVal}。`
-          : `最优严格归约：全程 O(1) 空间得到 ${accVal}，彻底消除 Thunk 泄漏！`,
+          : `严格归约完成：全程 O(1) 空间得到 ${accVal}，避免了 Thunk 空间泄漏。`,
   };
 }
 
@@ -2130,7 +2130,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
         phaseLabel: `流式消费完成 (take ${yieldCount})`,
         expression: `${streamExpr}  -- take ${yieldCount} => ${streamValue}`,
         explanation: `take ${yieldCount} 已收齐所需的 ${yieldCount} 项，停止索取！无限列表剩余部分永远保持为未求值的 <thunk>。`,
-        detailNote: `这是 foldr 处理无限数据结构的核心超能力：只要消费者需求有限前缀，计算就会在 O(k) 步优雅终止。`,
+        detailNote: `这是 foldr 处理无限数据结构的核心特性：只要消费者只需求有限前缀，计算就会在 O(k) 步内终止。`,
         heapThunks: 1,
         stackDepth: 1,
         consumedCount: yieldCount,

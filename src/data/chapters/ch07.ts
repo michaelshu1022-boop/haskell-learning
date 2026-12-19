@@ -6,15 +6,15 @@ export const ch07: Chapter = {
   partNumber: '第 07 章',
   lyahTitle: 'Modules',
   title: '模块与标准库生态',
-  subtitle: '命名空间治理、Data.List / Data.Char / Data.Map / Data.Set 与自定义模块封装',
+  subtitle: '模块导入、Data.List / Data.Char / Data.Map / Data.Set 选型与自定义模块封装',
   stage: 'functions-types',
   stageLabel: '第二阶段 · 类型与函数构造',
   difficulty: '基础',
   readingMinutes: 22,
   summary:
-    '真实的 Haskell 程序不会把一切都堆在一个文件里。本章带你熟悉 Haskell 的模块导入策略与命名冲突治理，系统巡礼 base 与 containers 中最常用的四个核心模块——Data.List、Data.Char、Data.Map 与 Data.Set，结合凯撒密码与数据结构复杂度分析建立标准库选型直觉，并亲手设计层次化的自定义几何模块。',
+    '当代码规模增长后，直接全量导入标准库容易触发符号冲突，而盲目用列表处理查表与去重也会带来 O(n) 甚至 O(n^2) 性能瓶颈。学完本章后，你可以用 qualified 导入规范管理命名空间，按用途检索 Data.List 与 Data.Char，基于复杂度与语义标准切换到 Data.Map / Data.Set，并封装层次化的自定义模块。',
   epigraph: {
-    quote: '优秀的模块化不仅在于隐藏实现细节，更在于把最契合问题结构的标准库抽象信手拈来。',
+    quote: '模块化既在于隐藏内部实现细节，也在于为问题挑选契合其访问模式的标准库数据结构。',
     source: 'Learn You a Haskell for Great Good! · Ch.7',
   },
   learningGoals: [
@@ -35,7 +35,7 @@ export const ch07: Chapter = {
     {
       id: 'module-imports',
       heading: '模块导入策略与命名空间治理',
-      lead: 'Prelude 默认为你打开了一扇门，但真正丰富的宝库藏在 base 与 containers 的各个专业模块之中。',
+      lead: 'Prelude 只默认加载最基础的函数，更丰富的列表、字符与容器工具分散在 base 与 containers 的各个专用模块中。',
       content: [
         '在 Haskell 中，一个模块（Module）是一组相互关联的函数、类型与类型类的集合。每当你启动 GHCi 或新建一个 .hs 文件时，编译器都会自动导入名为 Prelude 的基础模块，里面包含 map、filter、foldr、(+) 等最常用的符号。但只要涉及精细的列表操作、字符处理、平衡树字典或集合运算，就需要在文件顶部所有函数定义之前用 import 语句引入更多模块。',
         '最直接的写法是 import Data.List，它会把 Data.List 导出的全部函数一股脑塞进当前全局命名空间。当工程变大后，这种全量导入很容易引发命名冲突——例如 Data.Map 与 Prelude 同时定义了 filter、map、null、lookup。为此，Haskell 提供了三种精准的命名空间控制手段：按需白名单导入 import Data.List (nub, sort)；黑名单排除导入 import Data.List hiding (nub)；以及工程中最推荐的限定导入 import qualified Data.Map as M。',
@@ -63,8 +63,8 @@ import qualified Data.Map.Strict as M`,
       ],
       pitfall: {
         title: '点号与限定前缀的空格陷阱',
-        body: 'Haskell 中点号 (.) 既是函数组合运算符，也是模块限定符。M.filter（紧贴无空格）表示模块 M 中的 filter；而 M . filter（两侧有空格）会被解析为函数组合！写函数组合时务必在 (.) 两侧留出空格，写限定名时则紧贴不留空格。',
-        wrongCode: 'import qualified Data.Map as M\n-- 若把 f . g 写成 f.g，GHC 会寻找名为 f 的模块！',
+        body: 'Haskell 中点号 (.) 既是函数组合运算符，也是模块限定符。M.filter（紧贴无空格）表示模块 M 中的 filter；而 M . filter（两侧有空格）会被解析为函数组合，若把 f . g 写成 f.g 则会报 Not in scope: f.g（编译器会寻找名为 f 的模块）。写函数组合时务必在 (.) 两侧留出空格，写限定名时则紧贴不留空格。',
+        wrongCode: 'import qualified Data.Map as M\n-- 若把 f . g 写成 f.g，GHC 会报错：Not in scope: f.g',
         rightCode: 'M.lookup "k" phoneBook   -- 限定名紧贴点号\nlength . nub $ xs        -- 函数组合两侧留空格',
       },
       code: {
@@ -78,13 +78,13 @@ import qualified Data.Map.Strict as M`,
     },
     {
       id: 'data-list-arsenal',
-      heading: 'Data.List 常用利器：拼接、切分、遍历与搜索',
-      lead: '在亲手写递归循环之前，先翻一遍 Data.List——九成常见的列表操作早已有了经过优化的标准实现。',
+      heading: 'Data.List 按用途分类：拼接、切分、查找与聚合',
+      lead: '与其把 Data.List 当作零散 API 清单去背诵，不如按「拼接、切分、查找、聚合」四个常见任务维度建立索引。',
       content: [
-        'Data.List 是日常编程出场率最高的模块。先看几把「粘合与塑形」利器：intersperse 会在相邻元素之间插入一个分隔元素（例如 intersperse \'.\' "MONKEY" 得 "M.O.N.K.E.Y"）；intercalate 则是它的列表升级版，把一个分隔列表插进嵌套列表之间并压平（intercalate " " ["hey","there","guys"] 得 "hey there guys"）；transpose 用于矩阵转置，按列重组二维列表，用来把多个多项式的同次幂系数相加（map sum $ transpose [[0,3,5,9],[10,0,0,9],[8,5,1,-1]]）尤为巧妙；concat 与 concatMap 则负责把嵌套列表压平一层。',
-        '逻辑聚合家族同样极其顺手：and 与 or 将布尔列表折叠为单个 Bool；any 与 all 在检测谓词时具备惰性短路特性，遇到决定性元素立即返回。当需要按递推公式生成无限序列时，iterate f x 会惰性地产生 [x, f x, f (f x), ...]，例如 take 10 (iterate (*2) 1) 一行生成 2 的幂次表。',
-        '切分列表是文本解析与流式处理的核心操作：splitAt n xs 按下标把列表一分为二；takeWhile 与 dropWhile 按前缀谓词截取或丢弃；而 span 与 break 则把它们打包成一次遍历返回二元组——span p xs 等价于 (takeWhile p xs, dropWhile p xs)，而 break p 等价于 span (not . p)，在首次满足条件处切开。',
-        '最后是排序与分组：sort 对任意 Ord 元素升序排列；group 会把相邻的相等元素聚成子列表。因此 sort 与 group 组合起来（map (\\l -> (head l, length l)) . group . sort）就能用纯函数一行统计词频！此外，Data.List 的 nub 能按 Eq 去重，但它采用两两比较的 O(n^2) 算法，小列表很顺手，大列表则应交给后文的 Data.Set。',
+        '【一、拼接与变形】intersperse 在相邻元素之间插入分隔符（如 intersperse \'.\' "MONKEY" 得 "M.O.N.K.E.Y"）；intercalate 在子列表之间插入分隔列表并压平（intercalate " " ["hey","there","guys"] 得 "hey there guys"）；concat 与 concatMap 负责将嵌套列表压平一层；transpose 按列转置二维矩阵，可将多个多项式的同次幂系数相加（map sum $ transpose [[0,3,5,9],[10,0,0,9],[8,5,1,-1]]）；需要按递推公式生成无限序列时，iterate f x 会惰性产出 [x, f x, f (f x), ...]。',
+        '【二、切分与截断】splitAt n xs 按下标把列表一分为二；takeWhile 与 dropWhile 按前缀谓词截取或丢弃；span p xs 在一次遍历中同时返回 (takeWhile p xs, dropWhile p xs)，break p 则等价于 span (not . p)，在首次满足条件处切开。注意区分 partition p xs：span 只在前缀首次不满足条件处切一刀，而 partition 会扫描全表，把所有满足与不满足条件的元素分别归入左右两个列表。',
+        '【三、查找与判定】除了成员检查 elem 与键值查找 lookup，find :: (a -> Bool) -> [a] -> Maybe a 会在找到首个满足谓词的元素时立即短路返回 Just x（找不到返回 Nothing）；elemIndex / findIndex 则返回首个匹配项的下标。涉及子串与子序列检查时，isPrefixOf、isInfixOf 与 isSuffixOf 可直接判断列表是否包含指定前缀、子串或后缀；and、or、any、all 则提供带惰性短路的布尔归约。',
+        '【四、聚合、排序与分组】sort 对满足 Ord 约束的元素做升序归并排序；group 会把相邻的相等元素聚成子列表，因此将 sort 与 group 组合（map (\\l -> (head l, length l)) . group . sort）就能用纯函数统计词频。此外，nub 仅需 Eq 约束即可去重，但因只能两两比对，时间复杂度为 O(n^2)，大数据量去重应改用下文介绍的 Data.Set。',
       ],
       derivation: {
         title: '拆解 span 与 break 切分字符串的精确位置',
@@ -108,16 +108,28 @@ import qualified Data.Map.Strict as M`,
         ],
       },
       keyPoints: [
-        'intersperse 插入单元素，intercalate 插入分隔子列表并压平，concatMap = concat . map',
-        'iterate f x 惰性构造无限递推流，极适合生成几何数列、牛顿迭代逼近等序列',
-        'span p 在谓词首次为 False 处切分；break p 在谓词首次为 True 处切分',
-        'group 只合并相邻相同元素，统计全局频次前务必先 sort',
+        '拼接与变形：intersperse / intercalate / concatMap / transpose / iterate',
+        '切分与截断：splitAt 按位置切，span / break 按前缀谓词切，partition 按全局谓词二分',
+        '查找与判定：find / elemIndex 安全返回 Maybe，isInfixOf 检索子串，any / all 惰性短路',
+        '聚合与分组：group 仅合并相邻相等元素，统计全局频次前必须先 sort',
       ],
+      pitfall: {
+        title: '忘记先 sort 直接调用 group 导致同元素被拆散',
+        body: 'Data.List.group 只把「紧挨在一起」的相等元素归入同一组。对未排序的 [1, 2, 1, 2] 直接调用 group 会得到 [[1],[2],[1],[2]]，统计频次时会把相同元素算成多组；必须先用 sort 聚集相同元素再 group。',
+        wrongCode: 'group [1, 2, 1, 2]          -- 结果: [[1],[2],[1],[2]]',
+        rightCode: 'group (sort [1, 2, 1, 2])   -- 结果: [[1,1],[2,2]]',
+      },
       code: {
         id: 'ch7-datalist-ops',
         title: 'Data.List 拼接、切分与无限递推综合演练',
         description: '一次性体验 intersperse、intercalate、iterate、splitAt、span 与 break 的实际效果。',
         code: '(intersperse \'-\' "HASKELL", intercalate ", " ["Mon","Tue","Wed"], take 6 (iterate (*2) 1), span (<4) [1,2,3,4,2,1], break (== \' \') "learn haskell")',
+        displayCode: `( intersperse '-' "HASKELL"
+, intercalate ", " ["Mon", "Tue", "Wed"]
+, take 6 (iterate (*2) 1)
+, span (<4) [1,2,3,4,2,1]
+, break (== ' ') "learn haskell"
+)`,
         typeQuery: 'intercalate',
         expectedOutput: '("H-A-S-K-E-L-L","Mon, Tue, Wed",[1,2,4,8,16,32],([1,2,3],[4,2,1]),("learn"," haskell"))',
       },
@@ -127,6 +139,8 @@ import qualified Data.Map.Strict as M`,
           title: '纯函数子串匹配与排序去重',
           description: '利用 sort、words、concatMap 与 nub 处理英文句子，统计排序后的不重复单词列表。',
           code: 'let uniqueSortedWords = nub . sort . words in uniqueSortedWords "wa wa wee wa haskell rocks haskell"',
+          displayCode: `let uniqueSortedWords = nub . sort . words
+in uniqueSortedWords "wa wa wee wa haskell rocks haskell"`,
           typeQuery: 'sort',
           expectedOutput: '["haskell","rocks","wa","wee"]',
         },
@@ -139,7 +153,7 @@ import qualified Data.Map.Strict as M`,
       content: [
         'Data.Char 模块提供了全套字符分类谓词与大小写/编码转换工具：isAlpha、isDigit、isAlphaNum、isSpace、isUpper、isLower 可以用来编写清晰可读的词法切分器；toUpper 与 toLower 负责大小写变换；digitToInt 与 intToDigit 则在字符 \'0\'..\'9\'/\'a\'..\'f\' 与整数 0..15 之间互转。',
         '其中最核心的一对桥梁函数是 ord :: Char -> Int 与 chr :: Int -> Char。它们将任意 Unicode 字符与其码点整数双向映射：例如 ord \'a\' == 97，chr 97 == \'a\'。有了这对函数，实现古老的凯撒密码（Caesar Cipher）几乎只需要一行组合表达式。',
-        '凯撒密码的原理是把明文中的每个字符在字符表里向右平移固定的偏移量 shift。在 Haskell 中，encode shift msg 只需把单个字符的变换 chr . (+ shift) . ord 通过 map 映射到整个字符串上；而解密函数 decode shift 则根本不必重新写一遍逻辑——直接复用 encode (negate shift) 即可！这种用组合子表达逆运算的对称性，正是函数式思维的独特魅力。',
+        '凯撒密码的原理是把明文中的每个字符在字符表里向右平移固定的偏移量 shift。在 Haskell 中，encode shift msg 只需把单个字符的变换 chr . (+ shift) . ord 通过 map 映射到整个字符串上；而解密函数 decode shift 则根本不必重新写一遍逻辑——直接复用 encode (negate shift) 即可。这种用组合子表达逆运算的对称性，能直接减少重复代码。',
       ],
       derivation: {
         title: '追踪 encode 3 "Heeeey" 的字符编码管道',
@@ -158,20 +172,25 @@ import qualified Data.Map.Strict as M`,
           },
           {
             expression: 'encode (-3) "Khhhh|"  ==>  "Heeeey"',
-            note: '负偏移完美还原原始明文',
+            note: '负偏移准确还原原始明文',
           },
         ],
       },
       keyPoints: [
         'ord :: Char -> Int 与 chr :: Int -> Char 是字符与码点整数间的双向同构',
         'Data.Char 的谓词（isSpace、isDigit 等）常与 Data.List 的 span、all、filter 协作完成文本解析',
-        'decode shift = encode (negate shift) 体现了用对称性复用的函数式设计美学',
+        'decode shift = encode (negate shift) 通过取反偏移量复用加密逻辑',
       ],
       code: {
         id: 'ch7-caesar-cipher',
         title: '凯撒密码加密与解密 + 大小写归一化',
         description: '用 ord/chr 构造 encode 与 decode，同时验证字符串大写归一化与求各位数字之和。',
         code: 'let encode shift = map (chr . (+ shift) . ord); decode shift = encode (negate shift); cipher = encode 3 "Haskell"; digitSum n = sum (map (\\c -> ord c - ord \'0\') (show n)) in (cipher, decode 3 cipher, map toUpper "haskell", digitSum 49999)',
+        displayCode: `let encode shift = map (chr . (+ shift) . ord)
+    decode shift = encode (negate shift)
+    cipher = encode 3 "Haskell"
+    digitSum n = sum (map (\\c -> ord c - ord '0') (show n))
+in (cipher, decode 3 cipher, map toUpper "haskell", digitSum 49999)`,
         typeQuery: 'ord',
         expectedOutput: '("Kdvnhoo","Haskell","HASKELL",40)',
       },
@@ -179,12 +198,12 @@ import qualified Data.Map.Strict as M`,
     {
       id: 'data-map-and-set',
       heading: 'Data.Map 键值映射与 Data.Set 集合运算',
-      lead: '从 O(n) 的关联列表升级到 O(log n) 的平衡二叉树，理解容器选型如何左右数量级性能。',
+      lead: '什么时候继续用列表 [(k, v)] / [a]，什么时候必须切换到平衡树 Data.Map / Data.Set？',
       content: [
-        '想在 Haskell 里存一本电话簿（姓名到号码的映射），最直观的办法是构造一个二元组列表 [(String, String)]，称为关联列表（Association List）。Prelude 内置的 lookup :: Eq a => a -> [(a, b)] -> Maybe b 可以安全地按键查找：找到返回 Just val，找不到则返回 Nothing，彻底避免空指针异常。然而，关联列表的查找必须从头到尾线性扫描，时间复杂度为 O(n)。',
-        '当键的数量上升到成千上万时，标准容器库 containers 提供的 Data.Map（在现代工程中更推荐使用严格值版本 Data.Map.Strict）才是正解。它的底层是一棵自平衡二叉搜索树（大小平衡树），要求键类型满足 Ord 约束，从而把查询（M.lookup）、插入（M.insert）与删除（M.delete）全部压低到 O(log n)。由于 Haskell 数据不可变，每次插入或更新都会通过「路径复制」（Structural Sharing）共享绝大部分未变动的子树，既安全又高效。',
-        '常用的 Data.Map 构建方式是 M.fromList :: Ord k => [(k, v)] -> M.Map k v。注意若输入列表中出现重复键，M.fromList 默认保留后出现的值；若希望把同键的多个值合并起来（例如同一个人存了多个号码），则使用 M.fromListWith (\\n1 n2 -> n1 ++ ", " ++ n2) 自定义冲突归并函数。',
-        '类似地，Data.Set 基于平衡树实现了无重复的有序集合，支持高效的并集（S.union）、交集（S.intersection）、差集（S.difference）与子集判定（S.isSubsetOf）。一个极其实用的工程技巧是列表去重：Data.List.nub 只需 Eq 约束但复杂度高达 O(n^2)；只要元素实现了 Ord，用 S.toList . S.fromList 去重只需 O(n log n)，在万级数据上往往能提速数百倍（代价是会按升序重排元素）。',
+        '想在 Haskell 里存一本电话簿（姓名到号码的映射），最直观的办法是构造一个二元组列表 [(String, String)]，称为关联列表（Association List）。Prelude 内置的 lookup :: Eq a => a -> [(a, b)] -> Maybe b 可以安全地按键查找：找到返回 Just val，找不到则返回 Nothing，在类型层面消除了空指针异常。然而，关联列表的查找必须从头到尾线性扫描，时间复杂度为 O(n)。',
+        '当键的数量上升或需要频繁按键查询、更新时，标准容器库 containers 提供的 Data.Map（生产环境推荐使用严格值版本 Data.Map.Strict）才是合适选择。它的底层是一棵自平衡二叉搜索树（大小平衡树），要求键类型满足 Ord 约束，从而把查询（M.lookup）、插入（M.insert）与删除（M.delete）全部压低到 O(log n)。由于 Haskell 数据不可变，每次插入或更新都会通过「路径复制」（Structural Sharing）共享绝大部分未变动的子树，既安全又高效。',
+        '判断是否从 [(k, v)] / [a] 切换到 Data.Map / Data.Set，需要同时看「复杂度」与「语义」两个维度：在复杂度上，列表查找 O(n)、去重 nub O(n^2)，而平衡树查找 O(log n)、去重 O(n log n)，只要数据规模超过几十项且反复查询，树容器就会拉开数量级差距；在语义上，[(k, v)] 与 [a] 允许重复项、保留原始插入顺序且仅需 Eq 约束（适合小配置表或不可排序类型），而 Data.Map 强制键唯一且有序（重复键通过 M.fromListWith 显式定义合并策略，如 (\\n1 n2 -> n1 ++ ", " ++ n2)），Data.Set 则强制元素唯一且有序，适合快速成员判定（S.member）与集合运算。',
+        '围绕唯一有序集合，Data.Set 直接提供并集（S.union）、交集（S.intersection）、差集（S.difference）与子集判定（S.isSubsetOf）。在列表去重场景中，只要元素实现了 Ord 且不要求保留原始顺序，用 S.toList . S.fromList 替代 Data.List.nub 就能把复杂度从 O(n^2) 降到 O(n log n)，在万级数据上提速数百倍。',
       ],
       imperativeContrast: {
         title: '可变哈希表 vs 不可变平衡树 Map',
@@ -200,14 +219,14 @@ phoneBook2 = M.insert "penny" "853-2492" phoneBook`,
           '持久化数据结构通过结构共享同时获得了「不可变安全」与「O(log n) 高效更新」，非常适合并发读取与历史快照。',
       },
       keyPoints: [
-        '关联列表 lookup 只需 Eq 约束，复杂度 O(n)；Data.Map 需 Ord 约束，复杂度 O(log n)',
-        'M.fromListWith 允许在构建 Map 时优雅合并重复键（如累加计数或拼接多值）',
+        '复杂度判据：[(k, v)] 查找 O(n)、nub 去重 O(n^2)；Data.Map 查找 O(log n)、Data.Set 去重 O(n log n)',
+        '语义判据：列表保留顺序与重复项且只需 Eq；Map/Set 要求 Ord，保证键/元素唯一并支持有序遍历与集合运算',
+        'M.fromListWith 允许在构建 Map 时按策略合并重复键（如累加计数或拼接多值）',
         '生产代码优先导入 Data.Map.Strict，防止惰性 Map 在值位累积 Thunk 引发空间泄漏',
-        'Data.Set 去重复杂度 O(n log n)，远胜 Data.List.nub 的 O(n^2)，但要求 Ord 且会重排序',
       ],
       pitfall: {
         title: '惰性 Data.Map 的值位 Thunk 陷阱',
-        body: 'Data.Map.Lazy 仅对键结构严格，而对存储的值保持惰性。如果用 M.insertWith (+) 反复统计百万词频，Lazy Map 会在每个键对应的槽位里堆满 1+1+1+... 的未求值 Thunk！因此 GHC 现代最佳实践几乎一律首选 Data.Map.Strict。',
+        body: 'Data.Map.Lazy 仅对键结构严格，而对存储的值保持惰性。如果用 M.insertWith (+) 反复统计百万词频，Lazy Map 会在每个键对应的槽位里堆满 1+1+1+... 的未求值 Thunk，最终耗尽内存或栈溢出。因此 GHC 现代实践几乎一律首选 Data.Map.Strict。',
         wrongCode: 'import qualified Data.Map as M  -- 默认指向 Lazy Map，高频累加易泄漏',
         rightCode: 'import qualified Data.Map.Strict as M  -- 值位强制 WHNF，空间稳定',
       },
@@ -216,6 +235,18 @@ phoneBook2 = M.insert "penny" "853-2492" phoneBook`,
         title: '关联列表 lookup 与合并重复键模拟',
         description: '用标准库 lookup 安全检索电话簿，并用 foldr + maybe 实现可安全回退的查询逻辑。',
         code: 'let phoneBook = [("betty","555-2938"),("bonnie","452-2928"),("patsy","493-2928"),("lucille","205-2928")]; findKey k = fromMaybe "Not Found" . lookup k in (lookup "patsy" phoneBook, lookup "grace" phoneBook, findKey "betty" phoneBook, findKey "unknown" phoneBook)',
+        displayCode: `let phoneBook =
+      [ ("betty",   "555-2938")
+      , ("bonnie",  "452-2928")
+      , ("patsy",   "493-2928")
+      , ("lucille", "205-2928")
+      ]
+    findKey k = fromMaybe "Not Found" . lookup k
+in ( lookup "patsy" phoneBook
+   , lookup "grace" phoneBook
+   , findKey "betty" phoneBook
+   , findKey "unknown" phoneBook
+   )`,
         typeQuery: 'lookup',
         expectedOutput: '(Just "493-2928",Nothing,"555-2938","Not Found")',
       },
@@ -227,18 +258,25 @@ phoneBook2 = M.insert "penny" "853-2492" phoneBook`,
       content: [
         '学会消费标准库后，下一步是把自己的代码组织成结构清晰的自定义模块。模块文件的第一行使用 module 模块名 (导出列表) where 声明对外暴露的接口。若省略导出列表，模块内定义的所有顶层符号都会被公开；但良好的工程实践总是显式列出公共 API，把内部辅助函数（如计算矩形面积的 rectangleArea）藏在模块私有作用域中，日后重构实现时就不会破坏调用方代码。',
         '当一个领域下存在多个子主题时，Haskell 支持层次化模块名（Hierarchical Modules）。在《Haskell 趣学指南》的经典几何案例中，我们可以创建一个名为 Geometry 的文件夹，在其中放置三个文件：Geometry/Sphere.hs（声明 module Geometry.Sphere (volume, area) where）、Geometry/Cuboid.hs（声明 module Geometry.Cuboid (volume, area) where）与 Geometry/Cube.hs（声明 module Geometry.Cube (volume, area) where）。',
-        '注意这里的命名美感：三个子模块都向外导出同名函数 volume 和 area，调用方只需分别写 import qualified Geometry.Sphere as Sphere 与 import qualified Geometry.Cube as Cube，就能流畅地调用 Sphere.volume 3 与 Cube.area 4，彻底告别 sphereVolume、cubeArea 这种冗长的扁平命名！',
+        '注意这里的命名优势：三个子模块都向外导出同名函数 volume 和 area，调用方只需分别写 import qualified Geometry.Sphere as Sphere 与 import qualified Geometry.Cube as Cube，就能清晰地调用 Sphere.volume 3 与 Cube.area 4，避免 sphereVolume、cubeArea 这种冗长的扁平命名。',
       ],
       keyPoints: [
         '模块名必须与文件路径精确匹配：module Geometry.Sphere 对应文件 Geometry/Sphere.hs',
         '显式导出列表是 Haskell 实现信息隐藏（Encapsulation）的核心机制',
-        '层次化模块配合 qualified as，可让不同子模块优雅复用 volume、area、empty、insert 等简洁动词',
+        '层次化模块配合 qualified as，可让不同子模块安全复用 volume、area、empty、insert 等简洁动词',
       ],
       code: {
         id: 'ch7-geometry-module',
         title: '模拟 Geometry.Sphere 与 Geometry.Cuboid 模块计算',
         description: '演示球体与长方体的体积/表面积计算函数，以及如何将矩形面积隐藏为局部辅助逻辑。',
         code: 'let sphereVolume r = (4.0 / 3.0) * pi * (r ^ 3); rectArea a b = a * b; cuboidVolume a b c = rectArea a b * c; cuboidArea a b c = rectArea a b * 2 + rectArea a c * 2 + rectArea c b * 2; cubeVolume s = cuboidVolume s s s in (cuboidVolume 3 4 5, cuboidArea 3 4 5, cubeVolume 4, sphereVolume 1)',
+        displayCode: `let sphereVolume r = (4.0 / 3.0) * pi * (r ^ 3)
+    rectArea a b = a * b
+    cuboidVolume a b c = rectArea a b * c
+    cuboidArea a b c =
+      rectArea a b * 2 + rectArea a c * 2 + rectArea c b * 2
+    cubeVolume s = cuboidVolume s s s
+in (cuboidVolume 3 4 5, cuboidArea 3 4 5, cubeVolume 4, sphereVolume 1)`,
         typeQuery: 'pi',
         expectedOutput: '(60,94,64,4.1887902047863905)',
       },
@@ -258,6 +296,14 @@ phoneBook2 = M.insert "penny" "853-2492" phoneBook`,
       detail: 'group 仅合并相邻相等元素，[1,2,1] 经 group 后会变成 [[1],[2],[1]] 而非 [[1,1],[2]]。',
     },
   ],
+  takeaways: [
+    '你能根据命名冲突风险选择合适的 import 形式，并对 Data.Map、Data.Set 等容器模块规范使用 import qualified ... as。',
+    '你能按「拼接、切分、查找、聚合」四个维度快速定位 Data.List 函数，并准确区分 span 与 partition、group 与 group . sort。',
+    '你能从时间复杂度（O(n) / O(n^2) vs O(log n) / O(n log n)）和语义需求（唯一性、有序性、键类型约束）两个维度判断何时从列表切换到 Data.Map / Data.Set。',
+    '你能使用显式导出列表隐藏内部辅助函数，并用层次化模块名（如 Geometry.Sphere）组织可复用代码。',
+  ],
+  nextChapterPreview:
+    '熟悉标准库模块与容器选型后，下一章将学习用代数数据类型（ADT）与自定义 Typeclass 精确建模自己的业务领域。',
   quizzes: [
     {
       id: 'ch7-q1',

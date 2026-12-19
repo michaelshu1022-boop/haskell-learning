@@ -21,7 +21,7 @@ const FALLBACK_MANIFEST: Record<AnimationId, AnimationAsset> = {
     title: 'Functor / Applicative / Monad 态射演化',
     subtitle: 'fmap (<$>) → (<*>) → (>>=)',
     description:
-      '依次拆解 Functor 将纯函数 (+3) 提升进上下文盒（fmap）、Applicative 协调双盒 Just (+3) <*> Just 5，以及 Monad 通过 Kleisli 箭头揭示双层嵌套与 join 展平的本质。',
+      '依次拆解 Functor 将纯函数 (+3) 提升进上下文盒（fmap）、Applicative 协调双盒 Just (+3) <*> Just 5，以及 Monad 通过 Kleisli 箭头展示双层嵌套与 join 展平的过程。',
     videoUrl: '/animations/functor_applicative_monad.mp4',
     scriptPath: 'manim_scenes/functor_applicative_monad.py',
     durationLabel: '0:16',
@@ -108,7 +108,7 @@ const handleVerifyInGhci = () => {
       <div class="plate-meta">
         <span class="plate-kicker mono-num">
           <Film :size="13" :stroke-width="1.75" />
-          <span>MANIM MOTION PLATE</span>
+          <span>演算短片</span>
           <span class="dot-sep" aria-hidden="true">·</span>
           <Clock :size="12" />
           <span>{{ asset.durationLabel }}</span>

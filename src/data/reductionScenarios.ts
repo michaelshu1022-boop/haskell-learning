@@ -1,3 +1,4 @@
+import { ref } from 'vue';
 import type { ReductionScenarioId } from '../types/haskell';
 
 export type ReductionRuleKind =
@@ -129,7 +130,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '共享 Sharing',
             ruleKind: 'share',
             explanation:
-              'Call-by-Need 的精髓：GHC 用结果 3 原地覆写堆上的 THUNK(1 + 2)。当 (*) 需求右操作数 x 时，直接读取已求值的 3，零重复计算！',
+              'Call-by-Need 的关键在于：GHC 用结果 3 原地覆写堆上的 THUNK(1 + 2)。当 (*) 需求右操作数 x 时，直接读取已求值的 3，不再重复计算。',
             heapNote: '堆已覆写：x ↦ 3 (WHNF, 已共享)  ·  命中缓存',
           },
           {
@@ -223,7 +224,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '短路求值 Short-Circuit',
             ruleKind: 'shortcircuit',
             explanation:
-              '命中基准情形 take 0 _ = []！通配符 _ 完全不触碰第二参数，因此 enumFrom 4 永远不会被求值，直接交由 GC 回收。',
+              '命中基准情形 take 0 _ = []。通配符 _ 完全不触碰第二参数，因此 enumFrom 4 永远不会被求值，直接交由 GC 回收。',
             heapNote: 'THUNK(enumFrom 4) 被丢弃（从未求值）',
           },
           {
@@ -634,7 +635,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '短路求值 Short-Circuit',
             ruleKind: 'shortcircuit',
             explanation:
-              '命中短路分支 Nothing >>= _ = Nothing！右侧整个延续 lambda (\\z -> Just (z + 1)) 彻底跳过，绝不被调用。',
+              '命中短路分支 Nothing >>= _ = Nothing。右侧整个延续 lambda (\\z -> Just (z + 1)) 被直接跳过，不会被调用。',
             heapNote: '短路生效：(\\z -> Just (z + 1)) 从未执行',
           },
           {
@@ -1054,7 +1055,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '共享 Sharing (线性推进)',
             ruleKind: 'share',
             explanation:
-              '指针再右移一格读取 1 与 2，相加得 1 + 2 = 3 并覆写 z₂ ↦ 3 : z₃。每产出 1 项严格只需 O(1) 次加法，彻底避开朴素递归的指数爆炸！',
+              '指针再右移一格读取 1 与 2，相加得 1 + 2 = 3 并覆写 z₂ ↦ 3 : z₃。每产出 1 项只需 O(1) 次加法，避开了朴素递归的指数级重复计算。',
             heapNote: '堆覆写：z₂ ↦ 3 : z₃  ·  累计加法仅 3 次',
           },
           {
@@ -1094,4 +1095,138 @@ export const REDUCTION_SCENARIO_MAP: Record<ReductionScenarioId, ReductionScenar
 
 export function getReductionScenario(id: ReductionScenarioId): ReductionScenario {
   return REDUCTION_SCENARIO_MAP[id] ?? REDUCTION_SCENARIOS[0];
+}
+
+// =============================================================================
+// V4 Persisted Reduction Progress (`haskell-v4-reduction-progress`)
+// =============================================================================
+
+export const REDUCTION_PROGRESS_STORAGE_KEY = 'haskell-v4-reduction-progress';
+
+export interface ReductionVariantProgress {
+  completed: boolean;
+  correctPredictions: number;
+  totalPredictions: number;
+  updatedAt: number;
+}
+
+export type ReductionProgressStore = Record<string, ReductionVariantProgress>;
+
+export function makeVariantProgressKey(
+  scenarioId: ReductionScenarioId,
+  variantId: string,
+): string {
+  return `${scenarioId}:${variantId}`;
+}
+
+function readReductionProgress(): ReductionProgressStore {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(REDUCTION_PROGRESS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const clean: ReductionProgressStore = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!val || typeof val !== 'object') continue;
+      const entry = val as Partial<ReductionVariantProgress>;
+      clean[key] = {
+        completed: Boolean(entry.completed),
+        correctPredictions:
+          typeof entry.correctPredictions === 'number' && Number.isFinite(entry.correctPredictions)
+            ? Math.max(0, Math.floor(entry.correctPredictions))
+            : 0,
+        totalPredictions:
+          typeof entry.totalPredictions === 'number' && Number.isFinite(entry.totalPredictions)
+            ? Math.max(0, Math.floor(entry.totalPredictions))
+            : 0,
+        updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : Date.now(),
+      };
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function writeReductionProgress(store: ReductionProgressStore): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(REDUCTION_PROGRESS_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export const reductionProgressState = ref<ReductionProgressStore>(readReductionProgress());
+
+export function markReductionVariantCompleted(
+  scenarioId: ReductionScenarioId,
+  variantId: string,
+): void {
+  const key = makeVariantProgressKey(scenarioId, variantId);
+  const existing = reductionProgressState.value[key];
+  if (existing?.completed) return;
+  const next: ReductionProgressStore = {
+    ...reductionProgressState.value,
+    [key]: {
+      completed: true,
+      correctPredictions: existing?.correctPredictions ?? 0,
+      totalPredictions: existing?.totalPredictions ?? 0,
+      updatedAt: Date.now(),
+    },
+  };
+  reductionProgressState.value = next;
+  writeReductionProgress(next);
+}
+
+export function recordReductionPrediction(
+  scenarioId: ReductionScenarioId,
+  variantId: string,
+  isCorrect: boolean,
+): void {
+  const key = makeVariantProgressKey(scenarioId, variantId);
+  const existing = reductionProgressState.value[key];
+  const next: ReductionProgressStore = {
+    ...reductionProgressState.value,
+    [key]: {
+      completed: existing?.completed ?? false,
+      correctPredictions: (existing?.correctPredictions ?? 0) + (isCorrect ? 1 : 0),
+      totalPredictions: (existing?.totalPredictions ?? 0) + 1,
+      updatedAt: Date.now(),
+    },
+  };
+  reductionProgressState.value = next;
+  writeReductionProgress(next);
+}
+
+export function getVariantProgress(
+  scenarioId: ReductionScenarioId,
+  variantId: string,
+): ReductionVariantProgress | null {
+  return reductionProgressState.value[makeVariantProgressKey(scenarioId, variantId)] ?? null;
+}
+
+export function getScenarioProgressSummary(scenario: ReductionScenario): {
+  completedVariants: number;
+  totalVariants: number;
+  allCompleted: boolean;
+  correctPredictions: number;
+} {
+  let completedVariants = 0;
+  let correctPredictions = 0;
+  for (const variant of scenario.variants) {
+    const entry = getVariantProgress(scenario.id, variant.id);
+    if (entry?.completed) completedVariants += 1;
+    if (entry?.correctPredictions) correctPredictions += entry.correctPredictions;
+  }
+  return {
+    completedVariants,
+    totalVariants: scenario.variants.length,
+    allCompleted:
+      scenario.variants.length > 0 && completedVariants >= scenario.variants.length,
+    correctPredictions,
+  };
 }

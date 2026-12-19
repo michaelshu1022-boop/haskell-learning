@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import {
   Network,
   Sparkles,
@@ -15,6 +15,9 @@ import {
   Code2,
   Compass,
   HelpCircle,
+  Maximize2,
+  Minimize2,
+  MoveHorizontal,
 } from 'lucide-vue-next';
 import type { TypeclassNodeId } from '../types/haskell';
 import {
@@ -36,13 +39,177 @@ const emit = defineEmits<{
   (e: 'load-ghci', code: string, label?: string): void;
   (e: 'select-chapter', chapterId: number): void;
   (e: 'search-hackage', query: string): void;
+  (e: 'open-h99', problemId?: string): void;
 }>();
+
+const HOLES_STORAGE_KEY = 'haskell-v4-holes-solved';
+
+function loadSolvedHoles(): Record<string, boolean> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(HOLES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const map: Record<string, boolean> = {};
+      for (const id of parsed) {
+        if (typeof id === 'string') map[id] = true;
+      }
+      return map;
+    }
+    if (parsed && typeof parsed === 'object') {
+      const map: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (v) map[k] = true;
+      }
+      return map;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return {};
+}
+
+function saveSolvedHoles(map: Record<string, boolean>) {
+  if (typeof window === 'undefined') return;
+  try {
+    const solvedIds = Object.keys(map).filter((id) => Boolean(map[id]));
+    window.localStorage.setItem(HOLES_STORAGE_KEY, JSON.stringify(solvedIds));
+  } catch {
+    // Ignore storage write errors
+  }
+}
 
 type LabTab = 'hierarchy' | 'holes';
 
 const activeTab = ref<LabTab>('hierarchy');
 const selectedNodeId = ref<TypeclassNodeId>(props.initialNode ?? 'Functor');
 const hoveredNodeId = ref<TypeclassNodeId | null>(null);
+
+// Mobile graph pan & fit-to-width controls
+const fitToWidth = ref(false);
+const graphScrollRef = ref<HTMLElement | null>(null);
+const canScrollLeft = ref(false);
+const canScrollRight = ref(false);
+const nodeElMap = new Map<TypeclassNodeId, SVGGElement>();
+
+function setNodeEl(id: TypeclassNodeId, el: unknown) {
+  if (el instanceof SVGGElement) {
+    nodeElMap.set(id, el);
+  } else {
+    nodeElMap.delete(id);
+  }
+}
+
+function updateScrollFades() {
+  const el = graphScrollRef.value;
+  if (!el || fitToWidth.value) {
+    canScrollLeft.value = false;
+    canScrollRight.value = false;
+    return;
+  }
+  const maxScroll = el.scrollWidth - el.clientWidth;
+  canScrollLeft.value = el.scrollLeft > 6;
+  canScrollRight.value = maxScroll > 6 && el.scrollLeft < maxScroll - 6;
+}
+
+function frameCoreChainOnMobile() {
+  nextTick(() => {
+    const el = graphScrollRef.value;
+    if (!el || fitToWidth.value) {
+      updateScrollFades();
+      return;
+    }
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll > 16) {
+      // Frame Functor -> Applicative -> Monad spine (x = 278 in 860 viewBox) clearly in view
+      const spineCenterRatio = 278 / GRAPH_VIEWBOX.width;
+      const targetLeft = Math.round(spineCenterRatio * el.scrollWidth - el.clientWidth * 0.42);
+      el.scrollLeft = Math.max(0, Math.min(maxScroll, targetLeft));
+    }
+    updateScrollFades();
+  });
+}
+
+function toggleFitToWidth() {
+  fitToWidth.value = !fitToWidth.value;
+  nextTick(() => {
+    if (!fitToWidth.value) {
+      frameCoreChainOnMobile();
+    } else {
+      updateScrollFades();
+    }
+  });
+}
+
+function findNextNodeInDirection(
+  from: TypeclassNode,
+  dir: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown',
+): TypeclassNode {
+  let best: TypeclassNode | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (const cand of typeclassNodes) {
+    if (cand.id === from.id) continue;
+    const dx = cand.x - from.x;
+    const dy = cand.y - from.y;
+    let primary = 0;
+    let cross = 0;
+    if (dir === 'ArrowRight') {
+      if (dx <= 10) continue;
+      primary = dx;
+      cross = Math.abs(dy);
+    } else if (dir === 'ArrowLeft') {
+      if (dx >= -10) continue;
+      primary = -dx;
+      cross = Math.abs(dy);
+    } else if (dir === 'ArrowDown') {
+      if (dy <= 10) continue;
+      primary = dy;
+      cross = Math.abs(dx);
+    } else {
+      if (dy >= -10) continue;
+      primary = -dy;
+      cross = Math.abs(dx);
+    }
+    const score = primary + cross * 1.85;
+    if (score < bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+
+  if (best) return best;
+
+  const idx = typeclassNodes.findIndex((n) => n.id === from.id);
+  const delta = dir === 'ArrowLeft' || dir === 'ArrowUp' ? -1 : 1;
+  return typeclassNodes[(idx + delta + typeclassNodes.length) % typeclassNodes.length];
+}
+
+function handleNodeKeydown(node: TypeclassNode, event: KeyboardEvent) {
+  if (
+    event.key === 'ArrowLeft' ||
+    event.key === 'ArrowRight' ||
+    event.key === 'ArrowUp' ||
+    event.key === 'ArrowDown'
+  ) {
+    event.preventDefault();
+    const target = findNextNodeInDirection(node, event.key);
+    selectNode(target.id);
+    const targetEl = nodeElMap.get(target.id);
+    targetEl?.focus();
+
+    const scrollEl = graphScrollRef.value;
+    if (scrollEl && !fitToWidth.value && scrollEl.scrollWidth > scrollEl.clientWidth) {
+      const ratio = target.x / GRAPH_VIEWBOX.width;
+      const desired = Math.round(ratio * scrollEl.scrollWidth - scrollEl.clientWidth / 2);
+      scrollEl.scrollTo({
+        left: Math.max(0, Math.min(scrollEl.scrollWidth - scrollEl.clientWidth, desired)),
+        behavior: 'smooth',
+      });
+    }
+  }
+}
 
 watch(
   () => props.initialNode,
@@ -100,13 +267,13 @@ const runGhciExample = (node: TypeclassNode) => {
   emit('load-ghci', node.ghciExample, `${node.id} 实例演示`);
 };
 
-// Typed Holes Interactive Lab State
+// Typed Holes Interactive Lab State (persisted in `haskell-v4-holes-solved`)
 const activePuzzleIdx = ref(0);
 const holeInspectedMap = ref<Record<string, boolean>>({
   [typedHolePuzzles[0].id]: true,
 });
 const selectedCandidateMap = ref<Record<string, string | null>>({});
-const solvedPuzzleIds = ref<Record<string, boolean>>({});
+const solvedPuzzleIds = ref<Record<string, boolean>>(loadSolvedHoles());
 
 const activePuzzle = computed(() => typedHolePuzzles[activePuzzleIdx.value]);
 
@@ -118,7 +285,13 @@ const activeCandidate = computed<TypedHoleCandidate | null>(() => {
   return activePuzzle.value.candidates.find((c) => c.id === candId) ?? null;
 });
 
-const solvedCount = computed(() => Object.values(solvedPuzzleIds.value).filter(Boolean).length);
+const solvedCount = computed(
+  () => typedHolePuzzles.filter((p) => Boolean(solvedPuzzleIds.value[p.id])).length,
+);
+
+const allHolesSolved = computed(
+  () => typedHolePuzzles.length > 0 && solvedCount.value >= typedHolePuzzles.length,
+);
 
 const selectPuzzle = (idx: number) => {
   activePuzzleIdx.value = idx;
@@ -143,12 +316,36 @@ const pickCandidate = (candidate: TypedHoleCandidate) => {
     [puzzleId]: candidate.id,
   };
   if (candidate.isValid) {
-    solvedPuzzleIds.value = {
+    const nextSolved = {
       ...solvedPuzzleIds.value,
       [puzzleId]: true,
     };
+    solvedPuzzleIds.value = nextSolved;
+    saveSolvedHoles(nextSolved);
   }
 };
+
+const handleOpenH99FromHoles = () => {
+  emit('open-h99');
+  if (typeof window !== 'undefined' && window.location.hash !== '#/h99') {
+    window.location.hash = '#/h99';
+  }
+};
+
+watch(activeTab, (tab) => {
+  if (tab === 'hierarchy') {
+    frameCoreChainOnMobile();
+  }
+});
+
+onMounted(() => {
+  frameCoreChainOnMobile();
+  window.addEventListener('resize', updateScrollFades, { passive: true });
+});
+
+onUnmounted(() => {
+  window.removeEventListener('resize', updateScrollFades);
+});
 
 const resetCurrentHole = () => {
   const puzzleId = activePuzzle.value.id;
@@ -176,14 +373,14 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
 </script>
 
 <template>
-  <section class="typeclass-lab" aria-label="类型类层级图谱与 Typed Holes 类型推导实验室">
+  <section class="typeclass-lab" aria-label="类型类图谱与 Typed Holes">
     <!-- Editorial Masthead -->
     <header class="lab-header">
       <div class="lab-header-text">
-        <p class="lab-eyebrow mono-num">TYPECLASSOPEDIA · GHC 9.x BASE · HINDLEY-MILNER</p>
-        <h2 class="lab-title">类型类图谱与 Typed Holes 实验室</h2>
+        <p class="lab-eyebrow mono-num">GHC 标准库类型类与类型推导</p>
+        <h2 class="lab-title">类型类图谱与 Typed Holes</h2>
         <p class="lab-subtitle">
-          以现代 GHC 标准库（<code>base</code>）与 <em>Typeclassopedia</em> 为基准，探索 14 个核心类型类的代数继承结构、等价定律与常见实例，并通过类型空洞 <code>_</code> 亲手体验 Hindley-Milner 类型统一推导。
+          点击任意节点先看一句话直觉，再对照签名、代数定律与常见实例；或切换到 Typed Holes，通过填入候选表达式体验 Hindley-Milner 类型统一推导。
         </p>
       </div>
 
@@ -241,16 +438,42 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
               <span>直接超类 / 子类</span>
             </span>
           </div>
-          <span class="graph-hint">点击或键盘 Tab 聚焦节点查看定律与实例</span>
+          <div class="graph-bar-tools">
+            <span class="graph-hint">点击或方向键 / Tab 切换节点</span>
+            <button
+              type="button"
+              class="graph-fit-btn"
+              :class="{ 'is-active': fitToWidth }"
+              :aria-pressed="fitToWidth"
+              @click="toggleFitToWidth"
+            >
+              <Minimize2 v-if="!fitToWidth" :size="13" />
+              <Maximize2 v-else :size="13" />
+              <span>{{ fitToWidth ? '恢复原比例' : '适应宽度' }}</span>
+            </button>
+          </div>
         </div>
 
-        <div class="graph-svg-scroll">
-          <svg
-            class="typeclass-svg"
-            :viewBox="`0 0 ${GRAPH_VIEWBOX.width} ${GRAPH_VIEWBOX.height}`"
-            role="img"
-            aria-label="Haskell 核心类型类层级关系图（Typeclassopedia）"
+        <div
+          class="graph-scroll-shell"
+          :class="{
+            'can-scroll-left': canScrollLeft,
+            'can-scroll-right': canScrollRight,
+            'is-fit': fitToWidth,
+          }"
+        >
+          <div
+            ref="graphScrollRef"
+            class="graph-svg-scroll"
+            @scroll.passive="updateScrollFades"
           >
+            <svg
+              class="typeclass-svg"
+              :class="{ 'is-fit-width': fitToWidth }"
+              :viewBox="`0 0 ${GRAPH_VIEWBOX.width} ${GRAPH_VIEWBOX.height}`"
+              role="img"
+              aria-label="Haskell 核心类型类层级关系图（Typeclassopedia）"
+            >
             <defs>
               <marker
                 id="tc-arrow-muted"
@@ -364,6 +587,7 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
               <g
                 v-for="node in typeclassNodes"
                 :key="node.id"
+                :ref="(el) => setNodeEl(node.id, el)"
                 class="tc-node"
                 :class="[`is-${getNodeRelation(node.id)}`]"
                 tabindex="0"
@@ -376,6 +600,7 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
                 @mouseleave="hoveredNodeId = null"
                 @keydown.enter.prevent="selectNode(node.id)"
                 @keydown.space.prevent="selectNode(node.id)"
+                @keydown="handleNodeKeydown(node, $event)"
               >
                 <!-- Subtle selection halo -->
                 <rect
@@ -404,6 +629,14 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
               </g>
             </g>
           </svg>
+          </div>
+          <span class="scroll-fade scroll-fade-left" aria-hidden="true" />
+          <span class="scroll-fade scroll-fade-right" aria-hidden="true" />
+        </div>
+
+        <div v-if="!fitToWidth && (canScrollLeft || canScrollRight)" class="graph-pan-cue">
+          <MoveHorizontal :size="13" aria-hidden="true" />
+          <span>左右滑动浏览全部 14 个节点，或点击右上角「适应宽度」一屏总览</span>
         </div>
 
         <!-- Mobile-friendly & Quick-Jump Node Strip -->
@@ -437,7 +670,7 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
               <span class="meta-pill is-module" title="所属标准库模块">{{ activeNode.module }}</span>
             </div>
             <p class="inspector-intuition">
-              <span class="intuition-label">一句话本质</span>
+              <span class="intuition-label">一句话直觉</span>
               <span>{{ activeNode.intuition }}</span>
             </p>
           </div>
@@ -796,6 +1029,17 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
               <code class="eval-value">=&gt; {{ activeCandidate.evalResult }}</code>
             </div>
 
+            <div v-if="!activeCandidate.isValid" class="mismatch-summary-grid">
+              <div class="mismatch-pair">
+                <span class="mismatch-key">空洞期望类型</span>
+                <code class="mismatch-val is-expected">{{ activePuzzle.inferredHoleType }}</code>
+              </div>
+              <div class="mismatch-pair">
+                <span class="mismatch-key">候选实际类型</span>
+                <code class="mismatch-val is-actual">{{ activeCandidate.typeSignature }}</code>
+              </div>
+            </div>
+
             <pre v-if="!activeCandidate.isValid && activeCandidate.ghcError" class="ghc-error-box"><code>{{ activeCandidate.ghcError }}</code></pre>
 
             <p class="feedback-explanation">{{ activeCandidate.explanation }}</p>
@@ -841,6 +1085,54 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
           </div>
         </section>
       </article>
+
+      <!-- All 8 Typed Holes Completed Summary Card -->
+      <aside v-if="allHolesSolved" class="holes-complete-card" role="status" aria-live="polite">
+        <div class="holes-complete-head">
+          <CheckCircle2 :size="19" class="complete-icon" />
+          <div>
+            <h3>已完成全部 {{ typedHolePuzzles.length }} 道 Typed Holes 推导</h3>
+            <p>
+              你已经走完 Functor、Foldable、Applicative、Monad、Monoid 与多态自由变量的 Hindley-Milner 类型统一练习，进度已保存在本地。
+            </p>
+          </div>
+        </div>
+
+        <div class="holes-complete-actions">
+          <button
+            type="button"
+            class="btn-primary"
+            @click="handleOpenH99FromHoles"
+          >
+            <span>前往 H-99 练习场实战</span>
+            <ArrowRight :size="14" />
+          </button>
+          <button
+            type="button"
+            class="btn-secondary"
+            @click="emit('select-chapter', 3)"
+          >
+            <BookOpen :size="14" />
+            <span>回顾第 03 章 · 类型与类型类</span>
+          </button>
+          <button
+            type="button"
+            class="btn-secondary"
+            @click="emit('select-chapter', 11)"
+          >
+            <BookOpen :size="14" />
+            <span>精读第 11 章 · Functors 与 Applicative</span>
+          </button>
+          <button
+            type="button"
+            class="btn-ghost"
+            @click="emit('search-hackage', 'Monad')"
+          >
+            <Search :size="14" />
+            <span>Hackage 速查 Monad</span>
+          </button>
+        </div>
+      </aside>
     </div>
   </section>
 </template>
@@ -1027,9 +1319,53 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
   border: 1.5px solid var(--accent);
 }
 
+.graph-bar-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
 .graph-hint {
   font-size: 0.76rem;
   color: var(--ink-muted);
+}
+
+.graph-fit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  min-height: 30px;
+  padding: 0.22rem 0.62rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s var(--ease-out-quart),
+    background-color 0.15s var(--ease-out-quart),
+    color 0.15s var(--ease-out-quart),
+    transform 0.12s var(--ease-out-quart);
+}
+
+.graph-fit-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.graph-fit-btn.is-active {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.graph-scroll-shell {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
 }
 
 .graph-svg-scroll {
@@ -1038,7 +1374,7 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
   -webkit-overflow-scrolling: touch;
   padding: 0.9rem 1rem 0.65rem;
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
 }
 
 .typeclass-svg {
@@ -1048,6 +1384,47 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
   height: auto;
   display: block;
   user-select: none;
+  flex-shrink: 0;
+}
+
+.typeclass-svg.is-fit-width {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.scroll-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s var(--ease-out-quart);
+}
+
+.scroll-fade-left {
+  left: 0;
+  background: linear-gradient(to right, var(--bg-surface) 0%, transparent 100%);
+}
+
+.scroll-fade-right {
+  right: 0;
+  background: linear-gradient(to left, var(--bg-surface) 0%, transparent 100%);
+}
+
+.graph-scroll-shell.can-scroll-left .scroll-fade-left,
+.graph-scroll-shell.can-scroll-right .scroll-fade-right {
+  opacity: 1;
+}
+
+.graph-pan-cue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  padding: 0.34rem 0.85rem 0.55rem;
+  font-size: 0.73rem;
+  color: var(--ink-muted);
 }
 
 /* SVG Editorial Styling (Paper & Ink Theme-Reactive) */
@@ -2119,6 +2496,150 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
   .expression-line {
     padding: 1rem 0.85rem;
     font-size: 0.9rem;
+  }
+
+  .graph-svg-scroll {
+    padding: 0.65rem 0.55rem 0.5rem;
+    justify-content: flex-start;
+  }
+}
+
+/* V4 Typed Holes Mismatch Grid, Completion Card & Micro-interactions */
+.unification-feedback {
+  animation: tc-feedback-in 0.16s var(--ease-out-quart);
+}
+
+.mismatch-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.5rem;
+}
+
+.mismatch-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.48rem 0.68rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.mismatch-key {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.mismatch-val {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.mismatch-val.is-expected {
+  color: var(--semantic-ok);
+}
+
+.mismatch-val.is-actual {
+  color: var(--semantic-error);
+}
+
+.holes-complete-card {
+  padding: 1.15rem 1.35rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--semantic-ok);
+  background-color: var(--semantic-ok-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  animation: tc-feedback-in 0.18s var(--ease-out-quart);
+}
+
+.holes-complete-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.complete-icon {
+  color: var(--semantic-ok);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.holes-complete-head h3 {
+  margin: 0 0 0.22rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.holes-complete-head p {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
+.holes-complete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.lab-tab-btn:active,
+.quick-node-pill:active,
+.relation-chip:active,
+.puzzle-pill:active,
+.candidate-pill:active,
+.graph-fit-btn:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+@keyframes tc-feedback-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unification-feedback,
+  .holes-complete-card {
+    animation: none;
+  }
+
+  .lab-tab-btn,
+  .edge-group,
+  .edge-path,
+  .tc-node,
+  .node-box,
+  .node-name,
+  .node-kind,
+  .quick-node-pill,
+  .relation-chip,
+  .puzzle-pill,
+  .candidate-pill,
+  .hole-slot-btn,
+  .graph-fit-btn,
+  .scroll-fade {
+    transition: none;
+  }
+
+  .lab-tab-btn:active,
+  .quick-node-pill:active,
+  .relation-chip:active,
+  .puzzle-pill:active,
+  .candidate-pill:active,
+  .graph-fit-btn:active {
+    transform: none;
   }
 }
 </style>
