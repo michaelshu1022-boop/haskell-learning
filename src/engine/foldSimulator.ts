@@ -1155,7 +1155,7 @@ function simulateFoldl(config: FoldSimulationConfig): FoldAlgorithmTrace {
       phase: 'base-case',
       phaseLabel: '抵达 []，释放 Thunk 塔',
       expression: fullThunkExpr,
-      explanation: `终于到达列表末尾 []！此时堆上残留深度为 ${items.length} 的巨大左嵌套 Thunk 塔，现在必须一路下潜到最内层才能开始归约。`,
+      explanation: `终于到达列表末尾 []。此时堆上残留深度为 ${items.length} 的巨大左嵌套 Thunk 塔，现在必须一路下潜到最内层才能开始归约。`,
       detailNote:
         config.operator === 'append'
           ? `注意左嵌套 (++)：每次外层拼接都需重新遍历整个左侧累计字符串，总开销 O(n²)。`
@@ -1195,7 +1195,7 @@ function simulateFoldl(config: FoldSimulationConfig): FoldAlgorithmTrace {
         phaseLabel: isLast ? '归约完成' : `栈展开归约 (${i + 1}/${items.length})`,
         expression: afterExpr,
         explanation: isLast
-          ? `最外层归约 ${redexRaw} → ${nextVal}，整座 Thunk 塔坍缩完毕！`
+          ? `最外层归约 ${redexRaw} → ${nextVal}，整座 Thunk 塔坍缩完毕。`
           : `归约最内层 Redex：${redexRaw} → ${nextVal}，剩余 ${remainingThunks} 层 Thunk 待坍缩。`,
         detailNote:
           config.operator === 'const' && !isLast
@@ -1340,7 +1340,7 @@ function simulateFoldlPrime(config: FoldSimulationConfig): FoldAlgorithmTrace {
         phase: 'strict-eval',
         phaseLabel: `seq 强制求值 #${i + 1}`,
         expression: seqExpr,
-        explanation: `消费元素 ${elem}：创建单层瞬态表达式 (${redexRaw})，seq 立即强制其求值到 WHNF，不让 Thunk 堆积！`,
+        explanation: `消费元素 ${elem}：创建单层瞬态表达式 (${redexRaw})，seq 立即强制其求值到 WHNF，不让 Thunk 堆积。`,
         detailNote:
           config.operator === 'append'
             ? `WHNF 提示：seq 只将列表求值到最外层 (:) 构造子，左嵌套 (++) 的内部拼接依然保持 O(n²) 复制成本。`
@@ -1409,7 +1409,7 @@ function simulateFoldlPrime(config: FoldSimulationConfig): FoldAlgorithmTrace {
       phase: 'diverged',
       phaseLabel: '恒定空间但无限循环',
       expression: `foldl' ${opName} ${wrapNegative(accVal)} <无限尾部>`,
-      explanation: `发散（⊥）：foldl' 虽然把内存稳稳压在 O(1)（不会像 foldl 那样堆溢出），但它依然要一直扫描到 []，在无限列表上永不终止！`,
+      explanation: `发散（⊥）：foldl' 虽然把内存稳稳压在 O(1)（不会像 foldl 那样堆溢出），但它依然要一直扫描到 []，在无限列表上永不终止。`,
       detailNote: `核心结论：foldl' 解决的是有限列表的空间泄漏问题，而非无限列表的终止性问题。`,
       heapThunks: 1,
       stackDepth: 1,
@@ -1451,7 +1451,7 @@ function simulateFoldlPrime(config: FoldSimulationConfig): FoldAlgorithmTrace {
     phase: 'done',
     phaseLabel: '归约完成',
     expression: accVal,
-    explanation: `命中基例 foldl' _ !z [] = z：累加器早已是求值完毕的 WHNF，直接零开销返回 ${accVal}！`,
+    explanation: `命中基例 foldl' _ !z [] = z：累加器早已是求值完毕的 WHNF，直接零开销返回 ${accVal}。`,
     heapThunks: 0,
     stackDepth: 0,
     consumedCount: items.length,
@@ -1522,7 +1522,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
     phaseLabel: '初始调用',
     expression: haskellCall,
     explanation: `开始执行惰性右折叠 foldr：由外向内把列表构造子 (:) 替换为 ${opName}，把 [] 替换为 ${config.initialValue}。`,
-    detailNote: `定义：foldr f z (x:xs) = f x (foldr f z xs) —— 外层 f 拥有是否求值右枝的决定权！`,
+    detailNote: `定义：foldr f z (x:xs) = f x (foldr f z xs) —— 外层 f 拥有是否求值右枝的决定权。`,
     heapThunks: 0,
     stackDepth: 0,
     consumedCount: 0,
@@ -1616,7 +1616,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
           tree: {
             id: `r-sc-op-${i}`,
             label: meta.symbol,
-            sublabel: shortCircuits ? '可短路！' : '检查左参',
+            sublabel: shortCircuits ? '可短路' : '检查左参',
             kind: 'redex',
             children: [
               { id: `r-sc-el-${i}`, label: elem, sublabel: '已检视', kind: 'whnf' },
@@ -1644,9 +1644,9 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
         pushFrame(
           {
             phase: 'short-circuit',
-            phaseLabel: '惰性短路终止！',
+            phaseLabel: '惰性短路终止',
             expression: shortResult,
-            explanation: `触发模式匹配 ${ruleText}！完全丢弃未求值的右枝（${remaining}），仅检查 ${i + 1} 个元素即刻返回 ${shortResult}！`,
+            explanation: `触发模式匹配 ${ruleText}。完全丢弃未求值的右枝（${remaining}），仅检查 ${i + 1} 个元素即刻返回 ${shortResult}。`,
             detailNote: config.infinite
               ? `哪怕尾部是无限列表，只要第二参数未被需求，Haskell 就永远不会展开它。`
               : `后续剩余元素 ${remaining} 从未被触碰。`,
@@ -1688,7 +1688,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
           finalStatus: 'short-circuit',
           finalResult: shortResult,
           spaceComplexity: 'O(1) 常数空间',
-          verdict: `仅检视 ${i + 1} 个元素即短路返回 ${shortResult}，剩余列表从未求值！`,
+          verdict: `仅检视 ${i + 1} 个元素即短路返回 ${shortResult}，剩余列表从未求值。`,
         };
       }
 
@@ -1877,7 +1877,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
               expression: nested,
               explanation:
                 chunkText.length === 0
-                  ? `展开元素 ""：由于 "" ++ ys = ys 不产出任何字符（当前已收集 ${collectedChars.length}/${streamTake} 字符），必须继续强迫后续无限尾部！`
+                  ? `展开元素 ""：由于 "" ++ ys = ys 不产出任何字符（当前已收集 ${collectedChars.length}/${streamTake} 字符），必须继续强迫后续无限尾部。`
                   : `展开前缀 ${chunkLit} 收集 ${chunkText.length} 个字符（已收集 ${collectedChars.length}/${streamTake} 字符），仍不足 ${streamTake} 个字符，继续展开尾部。`,
               detailNote: `String 即 [Char]：take ${streamTake} 要求逐个找到 ${streamTake} 个 (:) 字符构造子，空串 "" 无法提供任何字符。`,
               heapThunks: 1,
@@ -1923,8 +1923,8 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
           expression: `${unfolded.join(' ++ ')} ++ <无限 "" 尾部>  -- ⊥`,
           explanation:
             collectedChars.length === 0
-              ? `发散（⊥）：在 Haskell 中 String 即 [Char]，take ${streamTake} 至少需要找到第 1 个字符；但前缀与重复尾部全为空串 ""（"" ++ ys = ys），永远找不到任何字符而无限循环！`
-              : `发散（⊥）：前缀仅产出了 ${collectedChars.length} 个字符（${quoteHaskellString(collectedChars)}），后续无限重复尾部全为空串 ""（"" ++ ys = ys），take ${streamTake} 永远找不到第 ${collectedChars.length + 1} 个字符而发散！`,
+              ? `发散（⊥）：在 Haskell 中 String 即 [Char]，take ${streamTake} 至少需要找到第 1 个字符；但前缀与重复尾部全为空串 ""（"" ++ ys = ys），永远找不到任何字符而无限循环。`
+              : `发散（⊥）：前缀仅产出了 ${collectedChars.length} 个字符（${quoteHaskellString(collectedChars)}），后续无限重复尾部全为空串 ""（"" ++ ys = ys），take ${streamTake} 永远找不到第 ${collectedChars.length + 1} 个字符而发散。`,
           detailNote: `只有当无限流能持续产出非空字符时，take ${streamTake} (foldr (++) "" xs) 才会在有限步内终止。`,
           heapThunks: 1,
           stackDepth: 1,
@@ -1992,7 +1992,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
               chunkText.length === 0
                 ? `展开元素 ""（0 字符）："" ++ ys = ys，当前已收集 ${collectedChars.length}/${streamTake} 字符，继续展开下一块。`
                 : isPartialChunk
-                  ? `右嵌套 (++) 逐字符交付 ${chunkLit}：只需取其前 ${takenFromChunk.length} 个字符 ${quoteHaskellString(takenFromChunk)} 即可凑满 take ${streamTake}（累计 ${quoteHaskellString(collectedChars)}），剩余字符与尾部均保持惰性！`
+                  ? `右嵌套 (++) 逐字符交付 ${chunkLit}：只需取其前 ${takenFromChunk.length} 个字符 ${quoteHaskellString(takenFromChunk)} 即可凑满 take ${streamTake}（累计 ${quoteHaskellString(collectedChars)}），剩余字符与尾部均保持惰性。`
                   : `右嵌套 (++) 按需交付 ${chunkLit} 的全部 ${takenFromChunk.length} 个字符（已收集 ${collectedChars.length}/${streamTake} 字符：${quoteHaskellString(collectedChars)}），尾部保留为惰性 Thunk。`,
             detailNote: `String 等价于 [Char]：take ${streamTake} 按字符而非按源字符串个数截取。`,
             heapThunks: 1,
@@ -2032,7 +2032,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
         phase: 'stream-yield',
         phaseLabel: `字符流消费完成 (take ${streamTake})`,
         expression: `${streamExpr}  -- take ${streamTake} => ${streamValue}`,
-        explanation: `String 即 [Char]：take ${streamTake} 已收齐所需的 ${streamTake} 个字符 ${streamValue}（仅展开 ${yieldedChunks.length} 个源字符串），立即停止索取！未消费的后缀与无限尾部保持未求值。`,
+        explanation: `String 即 [Char]：take ${streamTake} 已收齐所需的 ${streamTake} 个字符 ${streamValue}（仅展开 ${yieldedChunks.length} 个源字符串），立即停止索取；未消费的后缀与无限尾部保持未求值。`,
         detailNote: `这就是惰性 (++) 的逐字符流式消费语义：消费者只支付实际读取字符的 O(k) 成本。`,
         heapThunks: 1,
         stackDepth: 1,
@@ -2056,7 +2056,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
         finalStatus: 'streaming',
         finalResult: streamValue,
         spaceComplexity: 'O(1) 惰性流式',
-        verdict: `按字符流式产出 ${streamValue}（仅展开 ${yieldedChunks.length} 个源字符串），剩余无限尾部完全不求值！`,
+        verdict: `按字符流式产出 ${streamValue}（仅展开 ${yieldedChunks.length} 个源字符串），剩余无限尾部完全不求值。`,
       };
     }
 
@@ -2088,8 +2088,8 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
           expression: nested,
           explanation:
             config.operator === 'cons'
-              ? `外层构造子 (:) 立刻交付元素 ${items[i]}（已是 WHNF！），消费者可立即读取，尾部保留为按需展开的 Thunk。`
-              : `右嵌套 (++) 立刻从左侧交付 ${items[i]} 的字符流，无需等待尾部拼接完成，全程线性 O(n)！`,
+              ? `外层构造子 (:) 立刻交付元素 ${items[i]}（已是 WHNF），消费者可立即读取，尾部保留为按需展开的 Thunk。`
+              : `右嵌套 (++) 立刻从左侧交付 ${items[i]} 的字符流，无需等待尾部拼接完成，全程线性 O(n)。`,
           detailNote: `守卫递归（Guarded Recursion）：递归调用被包裹在惰性构造子内部，生产者与消费者协同流式推进。`,
           heapThunks: 1,
           stackDepth: 1,
@@ -2129,7 +2129,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
         phase: 'stream-yield',
         phaseLabel: `流式消费完成 (take ${yieldCount})`,
         expression: `${streamExpr}  -- take ${yieldCount} => ${streamValue}`,
-        explanation: `take ${yieldCount} 已收齐所需的 ${yieldCount} 项，停止索取！无限列表剩余部分永远保持为未求值的 <thunk>。`,
+        explanation: `take ${yieldCount} 已收齐所需的 ${yieldCount} 项，停止索取；无限列表剩余部分永远保持为未求值的 <thunk>。`,
         detailNote: `这是 foldr 处理无限数据结构的核心特性：只要消费者只需求有限前缀，计算就会在 O(k) 步内终止。`,
         heapThunks: 1,
         stackDepth: 1,
@@ -2153,7 +2153,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
         finalStatus: 'streaming',
         finalResult: streamValue,
         spaceComplexity: 'O(1) 惰性流式',
-        verdict: `流式按需产出 ${streamValue}，剩余无限尾部完全不求值！`,
+        verdict: `流式按需产出 ${streamValue}，剩余无限尾部完全不求值。`,
       };
     }
 
@@ -2168,7 +2168,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
       phase: 'base-case',
       phaseLabel: '替换 [] 为初始值 z',
       expression: baseExpr,
-      explanation: `到达 []，替换为 ${config.initialValue}。右结合结构完整保留原列表顺序，无须二次反转或重复扫描前缀！`,
+      explanation: `到达 []，替换为 ${config.initialValue}。右结合结构完整保留原列表顺序，无须二次反转或重复扫描前缀。`,
       heapThunks: 0,
       stackDepth: 1,
       consumedCount: items.length,
@@ -2189,8 +2189,8 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
       expression: finalVal,
       explanation:
         config.operator === 'cons'
-          ? `列表重建完成：${finalVal}（与原顺序完全一致，相当于列表恒等态射！）。`
-          : `右嵌套字符串拼接完成：${finalVal}（每个字符仅被复制一次，严格线性 O(n)！）。`,
+          ? `列表重建完成：${finalVal}（与原顺序完全一致，相当于列表恒等态射）。`
+          : `右嵌套字符串拼接完成：${finalVal}（每个字符仅被复制一次，严格线性 O(n)）。`,
       heapThunks: 0,
       stackDepth: 0,
       consumedCount: items.length,
@@ -2282,8 +2282,8 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
       phase: 'diverged',
       phaseLabel: '严格右参 · 发散',
       expression: expr,
-      explanation: `发散（⊥）：算子 ${opName} 必须先拿到右参数的值才能计算，因此 foldr 会不断压栈展开无限列表直至栈溢出！`,
-      detailNote: `重要辨析：foldr 只有在 f 对第二参数惰性（如 &&、||、const、(:)、(++)）时才能驾驭无限列表！`,
+      explanation: `发散（⊥）：算子 ${opName} 必须先拿到右参数的值才能计算，因此 foldr 会不断压栈展开无限列表直至栈溢出。`,
+      detailNote: `重要辨析：foldr 只有在 f 对第二参数惰性（如 &&、||、const、(:)、(++)）时才能处理无限列表。`,
       heapThunks: unfoldLimit + 1,
       stackDepth: unfoldLimit + 1,
       consumedCount: unfoldLimit,
@@ -2329,7 +2329,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
       phase: 'base-case',
       phaseLabel: '触底 []，开始自右向左回代',
       expression: baseNested,
-      explanation: `抵达 [] 并替换为 ${config.initialValue}！右结合表达式完全成形，现在从最深右侧括号逐层向上归约。`,
+      explanation: `抵达 [] 并替换为 ${config.initialValue}。右结合表达式完全成形，现在从最深右侧括号逐层向上归约。`,
       heapThunks: items.length,
       stackDepth: items.length,
       consumedCount: items.length,
@@ -2374,7 +2374,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
         phaseLabel: isLast ? '归约完成' : `自右向左回代 (${stepNum}/${items.length})`,
         expression: afterExpr,
         explanation: isLast
-          ? `最外层归约 ${redexRaw} → ${nextVal}，右折叠求值完毕！`
+          ? `最外层归约 ${redexRaw} → ${nextVal}，右折叠求值完毕。`
           : `归约最内侧右括号：${redexRaw} → ${nextVal}，剩余 ${outerRemaining.length} 层待回代。`,
         heapThunks: outerRemaining.length,
         stackDepth: outerRemaining.length,
@@ -2406,7 +2406,7 @@ function simulateFoldr(config: FoldSimulationConfig): FoldAlgorithmTrace {
     spaceComplexity: `O(n) 调用栈深度 ${items.length}`,
     verdict:
       config.operator === 'sub'
-        ? `右结合减法得 ${rightAcc}（与左折叠结果不同！）。`
+        ? `右结合减法得 ${rightAcc}（与左折叠结果不同）。`
         : `严格算子 ${opName} 下需 O(n) 栈帧求得 ${rightAcc}；大列表严格求和请改用 foldl'。`,
   };
 }

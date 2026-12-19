@@ -512,6 +512,12 @@ function handleLoadGhci(code: string, label?: string) {
   transform: translateY(1px) scale(0.985);
 }
 
+.reduction-lab-page button:focus-visible,
+.reduction-lab-page a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .scenario-status-group {
   display: inline-flex;
   align-items: center;

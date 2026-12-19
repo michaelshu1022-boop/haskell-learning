@@ -282,7 +282,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: 'Thunk 延迟构建',
             ruleKind: 'thunk',
             explanation:
-              '继续匹配元素 2。旧 Thunk (0 + 1) 未被求值，而是被包进更外层的 Thunk ((0 + 1) + 2) 中！',
+              '继续匹配元素 2。旧 Thunk (0 + 1) 未被求值，而是被包进更外层的 Thunk ((0 + 1) + 2) 中。',
             heapNote: 'Thunk 深度：2  ·  堆滞留 ((0 + 1) + 2)',
           },
           {
@@ -292,7 +292,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: 'Thunk 延迟构建',
             ruleKind: 'thunk',
             explanation:
-              '匹配末元素 3，链条膨胀至 (((0 + 1) + 2) + 3)。若列表含百万元素，堆上会堆积百万层未求值闭包导致 Space Leak！',
+              '匹配末元素 3，链条膨胀至 (((0 + 1) + 2) + 3)。若列表含百万元素，堆上会堆积百万层未求值闭包导致 Space Leak。',
             heapNote: 'Thunk 深度：3  ·  典型空间泄漏形态 O(n)',
           },
           {
@@ -302,7 +302,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '模式匹配 Pattern Match',
             ruleKind: 'pattern',
             explanation:
-              '命中空列表基例 foldl _ z [] = z，直接交出整条巨型 Thunk 链。直到列表遍历完毕，一次加法都尚未执行！',
+              '命中空列表基例 foldl _ z [] = z，直接交出整条巨型 Thunk 链。直到列表遍历完毕，一次加法都尚未执行。',
             heapNote: '列表已耗尽  ·  待求值 Thunk 深度：3',
           },
           {
@@ -366,7 +366,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: 'WHNF 强制求值 (seq)',
             ruleKind: 'whnf',
             explanation:
-              "seq 强迫 z' = 0 + 1 立即在当前步坍缩为 WHNF 整数 1，绝不把未求值的 (+) 闭包带入下一轮递归！",
+              "seq 强迫 z' = 0 + 1 立即在当前步坍缩为 WHNF 整数 1，绝不把未求值的 (+) 闭包带入下一轮递归。",
             heapNote: '累加器更新：0 → 1 (WHNF)  ·  堆空间：O(1)',
           },
           {
@@ -416,7 +416,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '归约完成 Normal Form',
             ruleKind: 'share',
             explanation:
-              "恒定 O(1) 堆空间完成归约！严格左折叠 foldl' 是处理大列表求和、计数与状态累积的首选。",
+              "恒定 O(1) 堆空间完成归约。严格左折叠 foldl' 是处理大列表求和、计数与状态累积的首选。",
             heapNote: '峰值堆空间：O(1)  ·  最终范式：6',
           },
         ],
@@ -427,7 +427,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
         shortLabel: 'foldr（遇 False 短路）',
         expression: 'foldr (&&) True (True : False : undefined)',
         summary:
-          'foldr 将二元函数放在最外层：x `f` (foldr f z xs)。当 (&&) 遇见 False 时直接忽略第二参数，尾部的 undefined 永不被触碰！',
+          'foldr 将二元函数放在最外层：x `f` (foldr f z xs)。当 (&&) 遇见 False 时直接忽略第二参数，尾部的 undefined 永不被触碰。',
         ghciCode: 'foldr (&&) True (True : False : undefined)',
         ghciLabel: '等式归约 · foldr 短路求值',
         relatedChapterId: 6,
@@ -470,7 +470,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '短路求值 Short-Circuit',
             ruleKind: 'shortcircuit',
             explanation:
-              '命中 False && _ = False！(&&) 对右参数非严格，整段 foldr (&&) True undefined 被直接丢弃，undefined 永远不会被求值！',
+              '命中 False && _ = False。(&&) 对右参数非严格，整段 foldr (&&) True undefined 被直接丢弃，undefined 永远不会被求值。',
             heapNote: '短路生效：undefined 永不爆炸',
           },
           {
@@ -480,7 +480,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '归约完成 Normal Form',
             ruleKind: 'share',
             explanation:
-              "安全得出 False！这正是为什么 foldr 能处理无限列表（如 and (repeat False)），而 foldl / foldl' 必须遍历到 [] 才能返回。",
+              "安全得出 False。这正是为什么 foldr 能处理无限列表（如 and (repeat False)），而 foldl / foldl' 必须遍历到 [] 才能返回。",
             heapNote: '最终范式：False  ·  仅扫描 2 个元素',
           },
         ],
@@ -645,7 +645,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '归约完成 Normal Form',
             ruleKind: 'share',
             explanation:
-              '纯函数式早退完成！无需异常抛出或层层 if-null 判空，失败态沿 Monad 链路自动穿透至终点。',
+              '纯函数式早退完成。无需异常抛出或层层 if-null 判空，失败态沿 Monad 链路自动穿透至终点。',
             heapNote: '最终范式：Nothing',
           },
         ],
@@ -670,7 +670,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
         shortLabel: 'map 列表匹配',
         expression: 'map (*2) (1 : 2 : [])',
         summary:
-          '列表本质是代数数据类型 data [a] = [] | a : [a]。逐步追踪 map 对构造子 (:) 与 [] 的模式解构与惰性逐层产出。',
+          '列表是代数数据类型 data [a] = [] | a : [a]。逐步追踪 map 对构造子 (:) 与 [] 的模式解构与惰性逐层产出。',
         ghciCode: 'map (*2) (1 : 2 : [])',
         ghciLabel: '等式归约 · 列表 ADT 模式匹配',
         relatedChapterId: 4,
@@ -744,7 +744,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
         shortLabel: 'Zipper 零拷贝共享',
         expression: 'goUp (modify (+10) (goLeft (Node 8 (Node 3 (Leaf 1) (Leaf 6)) R, [])))',
         summary:
-          '在不可变树 Node 8 (Node 3 (Leaf 1) (Leaf 6)) (Node 10 ..) 上左潜、修改并上浮：Breadcrumbs 暂存右子树指针 R，goUp 重建时 R 与双叶零拷贝共享！',
+          '在不可变树 Node 8 (Node 3 (Leaf 1) (Leaf 6)) (Node 10 ..) 上左潜、修改并上浮：Breadcrumbs 暂存右子树指针 R，goUp 重建时 R 与双叶零拷贝共享。',
         ghciCode: [
           'data Tree a = Leaf a | Node a (Tree a) (Tree a) deriving (Show)',
           'data Crumb a = LeftCrumb a (Tree a) | RightCrumb a (Tree a) deriving (Show)',
@@ -775,7 +775,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: 'β-代换 Substitution',
             ruleKind: 'beta',
             explanation:
-              'modify (+10) 仅把当前焦点节点值 3 更新为 3 + 10 = 13，构造新节点 Node 13；它的两个子叶 Leaf 1 与 Leaf 6 直接复用原堆指针！',
+              'modify (+10) 仅把当前焦点节点值 3 更新为 3 + 10 = 13，构造新节点 Node 13；它的两个子叶 Leaf 1 与 Leaf 6 直接复用原堆指针。',
             heapNote: '新建节点：1 个 (Node 13)  ·  Leaf 1 / Leaf 6 零拷贝共享',
           },
           {
@@ -795,7 +795,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '共享 Sharing (结构共享)',
             ruleKind: 'share',
             explanation:
-              '持久化数据结构的核心优势：无论右子树 R = Node 10 .. 有多庞大，goUp 绝不拷贝 R，而是让新树直接共享指向原 R 的堆指针！',
+              '持久化数据结构的核心优势：无论右子树 R = Node 10 .. 有多庞大，goUp 绝不拷贝 R，而是让新树直接共享指向原 R 的堆指针。',
             heapNote: '整次更新仅分配 2 个节点  ·  右子树 R 100% 共享',
           },
           {
@@ -992,7 +992,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
         shortLabel: 'take 5 fibs',
         expression: 'let fibs = 0 : 1 : zipWith (+) fibs (tail fibs) in take 5 fibs',
         summary:
-          'fibs 与 tail fibs 并非各自重复计算，而是共享堆上同一条渐长链表的两个相邻节点指针；每推进一步只做 1 次加法并原地覆写下一个节点！',
+          'fibs 与 tail fibs 并非各自重复计算，而是共享堆上同一条渐长链表的两个相邻节点指针；每推进一步只做 1 次加法并原地覆写下一个节点。',
         ghciCode: 'let fibs = 0 : 1 : zipWith (+) fibs (tail fibs) in take 5 fibs',
         ghciLabel: '等式归约 · 共递归斐波那契流',
         relatedChapterId: 5,
@@ -1015,7 +1015,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '模式匹配 Pattern Match',
             ruleKind: 'pattern',
             explanation:
-              'take 连续匹配已就绪的前两项 0 与 1，直接产出 0 : 1 : take 3 z₀——此时连一次加法都还未触发！',
+              'take 连续匹配已就绪的前两项 0 与 1，直接产出 0 : 1 : take 3 z₀——此时连一次加法都还未触发。',
             heapNote: '已产出：0, 1  ·  现开始需求第 3 项 z₀',
           },
           {
@@ -1025,7 +1025,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '共享 Sharing (双指针错位)',
             ruleKind: 'share',
             explanation:
-              '核心机制：fibs 指向节点 0，tail fibs 共享同一链表的下一节点 1。zipWith (+) 错位对齐并计算 0 + 1 = 1，原地覆写 z₀ ↦ 1 : z₁！',
+              '核心机制：fibs 指向节点 0，tail fibs 共享同一链表的下一节点 1。zipWith (+) 错位对齐并计算 0 + 1 = 1，原地覆写 z₀ ↦ 1 : z₁。',
             heapNote: '堆覆写：z₀ ↦ 1 : z₁  ·  fibs = [0, 1, 1, z₁]',
           },
           {
@@ -1045,7 +1045,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '共享 Sharing (读取刚写出的项)',
             ruleKind: 'share',
             explanation:
-              '两根指针各右移一格，直接读到刚刚覆写出的 1 与 1！零回溯重算，一次加法得出 1 + 1 = 2 并原地覆写 z₁ ↦ 2 : z₂。',
+              '两根指针各右移一格，直接读到刚刚覆写出的 1 与 1。零回溯重算，一次加法得出 1 + 1 = 2 并原地覆写 z₁ ↦ 2 : z₂。',
             heapNote: '堆覆写：z₁ ↦ 2 : z₂  ·  fibs = [0, 1, 1, 2, z₂]',
           },
           {
@@ -1065,7 +1065,7 @@ export const REDUCTION_SCENARIOS: ReductionScenario[] = [
             rule: '短路求值 Short-Circuit',
             ruleKind: 'shortcircuit',
             explanation:
-              '配额归零，命中 take 0 _ = []！剩余无穷尾部 z₃ 永远保持休眠，不会继续展开。',
+              '配额归零，命中 take 0 _ = []。剩余无穷尾部 z₃ 永远保持休眠，不会继续展开。',
             heapNote: 'THUNK(z₃) 休眠丢弃  ·  安全终止',
           },
           {

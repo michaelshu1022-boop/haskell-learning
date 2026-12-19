@@ -241,7 +241,7 @@ export const hackageSignatures: HackageSignature[] = [
     hackageUrl: 'https://hackage.haskell.org/package/base/docs/Control-Monad.html',
     category: 'monad',
     summary:
-      '支持依赖上下文的顺序计算抽象。与 Applicative 不同，bind 运算符 (>>=) 允许下一步计算的结构动态依赖前一步解包出的具体值；do 语法本质上是 (>>=) 与 (>>) 的语法糖。',
+      '支持依赖上下文的顺序计算抽象。与 Applicative 不同，bind 运算符 (>>=) 允许下一步计算的结构动态依赖前一步解包出的具体值；do 语法正是 (>>=) 与 (>>) 的语法糖。',
     laws: [
       {
         name: '左单位元 (Left Identity)',

@@ -6,13 +6,13 @@ export const ch10: Chapter = {
   partNumber: '第 10 章',
   lyahTitle: 'Functionally Solving Problems',
   title: '函数式地思考与解题',
-  subtitle: '逆波兰表示法（RPN）计算器与 Heathrow to London 最短路径动态规划',
+  subtitle: '用不可变栈折叠实现 RPN 计算器，并用 ADT 与路径头插求解 Heathrow to London 最短路径',
   stage: 'abstractions',
   stageLabel: '第三阶段 · 类型抽象与代数结构',
   difficulty: '进阶',
   readingMinutes: 22,
   summary:
-    '离开可变数组和循环变量后，初学者往往不知道如何实现依赖栈状态或动态规划转移表的算法。学完本章后，你可以将状态机归约为不可变折叠累加器，从零写出可扩展的逆波兰（RPN）计算器，并用代数数据类型与 O(n) 路径头插法求解 Heathrow to London 最短路径问题。',
+    '离开可变数组和循环变量后，初学者往往不知道如何实现依赖栈状态或动态规划转移表的算法。学完本章后，你能将状态机归约为不可变折叠累加器，从零写出可扩展的逆波兰（RPN）计算器，并用代数数据类型与 O(n) 路径头插法求解 Heathrow to London 最短路径问题。',
   epigraph: {
     quote: '在命令式编程里我们修改循环变量；在函数式编程里，我们定义数据如何沿着 foldl 一步步演化出最优解。',
     source: 'Learn You a Haskell for Great Good! · Ch.10',
@@ -133,7 +133,7 @@ in ( solveRPN "10 4 3 + 2 * -"
       ],
       keyPoints: [
         '一元算子匹配 (x:xs)，二元算子匹配 (x:y:ys)，聚合算子（如 sum）直接消费整条栈 xs',
-        'RPN 归约本质上是基于栈的微型虚拟机（Stack VM），清晰展示函数式 DSL 的扩展优势',
+        'RPN 归约构成了一台基于栈的微型虚拟机（Stack VM），可直接通过新增模式分支扩展指令集',
         '若需防崩溃容错，可将 foldl 升级为配合 Maybe / Either 的 foldM（详见第 13 章）',
       ],
       pitfall: {

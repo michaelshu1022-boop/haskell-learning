@@ -41,6 +41,40 @@ function createGhciProxy(): ProxyOptions {
 
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+
+          if (normalized.includes('/node_modules/')) {
+            if (
+              normalized.includes('/node_modules/vue/') ||
+              normalized.includes('/node_modules/@vue/')
+            ) {
+              return 'vendor-vue';
+            }
+            if (normalized.includes('/node_modules/gsap/')) {
+              return 'vendor-gsap';
+            }
+            if (normalized.includes('/node_modules/lucide-vue-next/')) {
+              return 'vendor-icons';
+            }
+          }
+
+          if (normalized.includes('/src/services/ghciEngine.ts')) {
+            return 'ghci-engine';
+          }
+
+          if (normalized.includes('/src/data/chapters/')) {
+            return 'chapters-data';
+          }
+
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

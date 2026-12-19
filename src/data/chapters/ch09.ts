@@ -6,13 +6,13 @@ export const ch09: Chapter = {
   partNumber: '第 09 章',
   lyahTitle: 'Input and Output',
   title: '输入与输出（IO）',
-  subtitle: 'IO 动作蓝图、do 块与 return 语义、文件流、纯随机数状态传递与 ByteString',
+  subtitle: '把 IO 看作可组合的动作蓝图，隔离纯逻辑核心与 IO 边界，处理文件流、纯随机数与 ByteString',
   stage: 'abstractions',
   stageLabel: '第三阶段 · 类型抽象与代数结构',
   difficulty: '进阶',
   readingMinutes: 25,
   summary:
-    '纯函数要求相同输入永远产生相同输出且不修改外部世界，这让初学者常常困惑 Haskell 如何读取输入、操作文件或生成随机数。学完本章后，你可以将 IO a 理解为可组合的动作描述，划清纯函数核心与薄 IO 外壳的边界，正确使用 do 块、return、withFile/interact、显式随机状态与 ByteString。',
+    '纯函数要求相同输入永远产生相同输出且不修改外部世界，这让初学者常常困惑 Haskell 如何读取输入、操作文件或生成随机数。学完本章后，你能将 IO a 理解为可组合的动作描述，划清纯函数核心与薄 IO 外壳的边界，正确使用 do 块、return、withFile/interact、显式随机状态与 ByteString。',
   epigraph: {
     quote: 'Haskell 并不消灭副作用；它用 IO 类型筑起一道类型安全的玻璃墙，把纯净逻辑与真实世界清晰隔开。',
     source: 'Learn You a Haskell for Great Good! · Ch.9',

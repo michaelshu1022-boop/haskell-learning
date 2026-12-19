@@ -84,6 +84,17 @@ const RULE_HINT_BY_KIND: Record<ReductionRuleKind, string> = {
   shortcircuit: '留意非严格参数或失败分支：后半段表达式可能被直接跳过而不求值。',
 };
 
+const RULE_PURPOSE_BY_KIND: Record<ReductionRuleKind, string> = {
+  pattern: '按构造子分支拆解模式',
+  beta: '将参数直接代换进函数体或算子',
+  thunk: '延迟封装尚未求值的 Thunk 节点',
+  whnf: '在严格需求下强制归约至弱头范式 (WHNF)',
+  share: '复用已覆写的堆节点或确认归约至最终范式',
+  law: '按标准定义或代数恒等式展开符号',
+  desugar: '将 do 语法糖机械改写为 (>>=) 链',
+  shortcircuit: '在非严格参数或失败分支处直接跳过后续计算',
+};
+
 const scenario = computed(() => getReductionScenario(props.scenarioId));
 const variantIndex = ref(0);
 const stepIndex = ref(0);
@@ -92,8 +103,10 @@ const playbackSpeed = ref<PlaybackSpeed>('normal');
 const predictMode = ref(false);
 const predictionState = ref<PredictionState>('idle');
 const pickedRule = ref<string | null>(null);
+const pickedOption = ref<PredictionOption | null>(null);
 const wrongTriedRules = ref<string[]>([]);
 const scoredSteps = ref<Record<string, boolean>>({});
+const runPredictStats = ref<Record<string, { correct: number; total: number }>>({});
 const showFullTrace = ref(!props.compact);
 const traceShowAll = ref(true);
 
@@ -204,10 +217,89 @@ const wrongHintText = computed(() => {
   if (!target) return '';
   const strategyHint = RULE_HINT_BY_KIND[target.ruleKind];
   const focusPiece = currentStep.value.redex.trim();
-  if (focusPiece && focusPiece.length <= 36) {
-    return `留意当前高亮片段「${focusPiece}」：${strategyHint}`;
+  const focusPhrase =
+    focusPiece && focusPiece.length <= 36 ? `「${focusPiece}」` : '当前高亮片段';
+  const picked = pickedOption.value;
+
+  if (picked) {
+    if (picked.ruleKind !== target.ruleKind) {
+      return `「${picked.rule}」用于${RULE_PURPOSE_BY_KIND[picked.ruleKind]}，而${focusPhrase}此时并不触发这一步；${strategyHint}`;
+    }
+    return `「${picked.rule}」虽同属${RULE_KIND_META[picked.ruleKind].label}，但与${focusPhrase}对应的具体改写规则不同；${strategyHint}`;
   }
-  return strategyHint;
+  return `留意${focusPhrase}：${strategyHint}`;
+});
+
+const activeVariantRunKey = computed(() => `${scenario.value.id}:${activeVariant.value.id}`);
+
+const activeRunPredictSummary = computed(() => {
+  const run = runPredictStats.value[activeVariantRunKey.value];
+  if (run && run.total > 0) {
+    return {
+      isCurrentRun: true,
+      correct: run.correct,
+      total: run.total,
+      pct: Math.round((run.correct / run.total) * 100),
+    };
+  }
+  const saved = activeVariantProgress.value;
+  if (saved && saved.totalPredictions > 0) {
+    return {
+      isCurrentRun: false,
+      correct: saved.correctPredictions,
+      total: saved.totalPredictions,
+      pct: Math.round((saved.correctPredictions / saved.totalPredictions) * 100),
+    };
+  }
+  return null;
+});
+
+const variantSummaryData = computed(() => {
+  const stepList = steps.value;
+  const finalStep = stepList[stepList.length - 1];
+  const ruleChain = stepList.map((step, idx) => ({
+    index: idx + 1,
+    rule: step.rule,
+    ruleKind: step.ruleKind,
+    shortTag: RULE_KIND_META[step.ruleKind].short,
+  }));
+
+  const uniqueHeapNotes: string[] = [];
+  for (const step of stepList) {
+    const note = step.heapNote?.trim();
+    if (note && !uniqueHeapNotes.includes(note)) {
+      uniqueHeapNotes.push(note);
+    }
+  }
+  // Pick initial, peak/notable middle (if any), and final heap notes directly from step data
+  const keyHeapNotes: string[] = [];
+  if (uniqueHeapNotes.length <= 2) {
+    keyHeapNotes.push(...uniqueHeapNotes);
+  } else {
+    keyHeapNotes.push(uniqueHeapNotes[0]);
+    const finalNote = uniqueHeapNotes[uniqueHeapNotes.length - 1];
+    const peakNote =
+      uniqueHeapNotes.slice(1, -1).find((n) => /O\(|泄漏|峰值|共享|覆写|短路|环状/.test(n)) ??
+      uniqueHeapNotes[Math.floor(uniqueHeapNotes.length / 2)];
+    if (peakNote && peakNote !== uniqueHeapNotes[0] && peakNote !== finalNote) {
+      keyHeapNotes.push(peakNote);
+    }
+    if (finalNote !== uniqueHeapNotes[0]) {
+      keyHeapNotes.push(finalNote);
+    }
+  }
+
+  return {
+    ruleChain,
+    summaryText: activeVariant.value.summary,
+    finalExplanation: finalStep?.explanation ?? '',
+    keyHeapNotes,
+    hasNextVariant: variantIndex.value < scenario.value.variants.length - 1,
+    nextVariantLabel:
+      variantIndex.value < scenario.value.variants.length - 1
+        ? scenario.value.variants[variantIndex.value + 1].shortLabel
+        : '',
+  };
 });
 
 const visibleTraceSteps = computed(() => {
@@ -222,6 +314,7 @@ function fullExpression(step: ReductionStep): string {
 function resetStepPrediction() {
   predictionState.value = 'idle';
   pickedRule.value = null;
+  pickedOption.value = null;
   wrongTriedRules.value = [];
 }
 
@@ -240,12 +333,26 @@ function submitPrediction(option: PredictionOption) {
   if (predictionState.value === 'correct' || predictionState.value === 'revealed') return;
 
   pickedRule.value = option.rule;
-  const stepKey = `${scenario.value.id}:${activeVariant.value.id}:${stepIndex.value}`;
+  pickedOption.value = option;
+  const runKey = `${scenario.value.id}:${activeVariant.value.id}`;
+  const stepKey = `${runKey}:${stepIndex.value}`;
+
+  const bumpRunStats = (isCorrect: boolean) => {
+    const prev = runPredictStats.value[runKey] ?? { correct: 0, total: 0 };
+    runPredictStats.value = {
+      ...runPredictStats.value,
+      [runKey]: {
+        correct: prev.correct + (isCorrect ? 1 : 0),
+        total: prev.total + 1,
+      },
+    };
+  };
 
   if (option.rule === target.rule) {
     predictionState.value = 'correct';
     if (!scoredSteps.value[stepKey]) {
       scoredSteps.value = { ...scoredSteps.value, [stepKey]: true };
+      bumpRunStats(true);
       recordReductionPrediction(scenario.value.id, activeVariant.value.id, true);
     }
   } else {
@@ -255,6 +362,7 @@ function submitPrediction(option: PredictionOption) {
     }
     if (!scoredSteps.value[stepKey]) {
       scoredSteps.value = { ...scoredSteps.value, [stepKey]: true };
+      bumpRunStats(false);
       recordReductionPrediction(scenario.value.id, activeVariant.value.id, false);
     }
   }
@@ -377,9 +485,14 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
+function isInsideOpenDialog(target: EventTarget | null): boolean {
+  if (target instanceof HTMLElement && target.closest('[role="dialog"]')) return true;
+  return Boolean(document.querySelector('.shortcuts-dialog'));
+}
+
 function handleKeydown(event: KeyboardEvent) {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
-  if (isEditableTarget(event.target)) return;
+  if (isEditableTarget(event.target) || isInsideOpenDialog(event.target)) return;
 
   if (event.key === 'ArrowLeft') {
     event.preventDefault();
@@ -699,6 +812,79 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- Editorial Final-Step Variant Summary Panel -->
+    <section
+      v-if="isFinalStep"
+      class="variant-summary-card"
+      aria-label="本组归约小结"
+    >
+      <div class="summary-head">
+        <div class="summary-title-group">
+          <CheckCircle2 :size="15" class="summary-icon" />
+          <h4 class="summary-title">本组归约小结</h4>
+          <span class="summary-step-count mono-num">共 {{ totalSteps }} 步</span>
+          <span
+            v-if="activeRunPredictSummary"
+            class="summary-predict-pill mono-num"
+          >
+            {{ activeRunPredictSummary.isCurrentRun ? '本轮预测' : '历史预测' }}
+            {{ activeRunPredictSummary.correct }}/{{ activeRunPredictSummary.total }}
+            ({{ activeRunPredictSummary.pct }}%)
+          </span>
+        </div>
+
+        <button
+          v-if="variantSummaryData.hasNextVariant"
+          type="button"
+          class="btn-secondary summary-next-variant-btn"
+          @click="selectVariant(variantIndex + 1)"
+        >
+          <span>下一变体：{{ variantSummaryData.nextVariantLabel }}</span>
+          <ChevronRight :size="14" />
+        </button>
+      </div>
+
+      <div class="summary-rule-chain" aria-label="本组应用的规则序列">
+        <span class="summary-section-label">规则序列</span>
+        <ol class="summary-chain-list">
+          <li
+            v-for="(item, idx) in variantSummaryData.ruleChain"
+            :key="item.index"
+            class="summary-chain-item"
+          >
+            <span class="summary-rule-chip" :class="`kind-${item.ruleKind}`">
+              <span class="summary-rule-code mono-num">{{ item.shortTag }}</span>
+              <span>{{ item.rule }}</span>
+            </span>
+            <span
+              v-if="idx < variantSummaryData.ruleChain.length - 1"
+              class="summary-chain-arrow mono-num"
+              aria-hidden="true"
+            >→</span>
+          </li>
+        </ol>
+      </div>
+
+      <div class="summary-takeaways">
+        <div class="summary-takeaway-row">
+          <span class="summary-section-label">核心结论</span>
+          <p class="summary-takeaway-text">{{ variantSummaryData.summaryText }}</p>
+        </div>
+
+        <div
+          v-if="variantSummaryData.keyHeapNotes.length > 0"
+          class="summary-takeaway-row"
+        >
+          <span class="summary-section-label">堆与求值轨迹</span>
+          <ul class="summary-heap-list mono-num">
+            <li v-for="(note, idx) in variantSummaryData.keyHeapNotes" :key="idx">
+              {{ note }}
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
     <!-- Tactile Playback Controls, Speed Selector & Step Progress Dots -->
     <div class="controls-bar">
       <div class="controls-buttons">
@@ -853,7 +1039,12 @@ onBeforeUnmount(() => {
             'is-future': idx > stepIndex,
             'is-final': idx === totalSteps - 1,
           }"
+          tabindex="0"
+          role="button"
+          :aria-label="`跳至第 ${idx + 1} 步：${step.rule}`"
           @click="jumpToStep(idx)"
+          @keydown.enter.prevent="jumpToStep(idx)"
+          @keydown.space.prevent="jumpToStep(idx)"
         >
           <span class="trace-op mono-num" aria-hidden="true">
             {{ idx === 0 ? '⊢' : '⇒' }}
@@ -1934,7 +2125,191 @@ onBeforeUnmount(() => {
   opacity: 0.45;
 }
 
+/* V5 Final-Step Variant Summary Panel */
+.variant-summary-card {
+  margin: 0 1.4rem 0.95rem;
+  padding: 0.95rem 1.1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-border);
+  background-color: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  animation: stepper-pop 0.16s var(--ease-out-quart);
+}
+
+.is-compact .variant-summary-card {
+  margin: 0 1.2rem 0.85rem;
+}
+
+.summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+}
+
+.summary-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.summary-icon {
+  color: var(--semantic-ok);
+  flex-shrink: 0;
+}
+
+.summary-title {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.summary-step-count {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.summary-predict-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 0.08rem 0.48rem;
+  border-radius: 999px;
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+}
+
+.summary-next-variant-btn {
+  font-size: 0.76rem;
+  padding: 0.3rem 0.65rem;
+}
+
+.summary-rule-chain,
+.summary-takeaway-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.55rem;
+}
+
+.summary-section-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.summary-chain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.32rem 0.28rem;
+}
+
+.summary-chain-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.summary-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.14rem 0.46rem;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 0.73rem;
+  line-height: 1.35;
+}
+
+.summary-rule-code {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.summary-rule-chip.kind-thunk .summary-rule-code,
+.summary-rule-chip.kind-whnf .summary-rule-code {
+  color: var(--semantic-warn);
+}
+
+.summary-rule-chip.kind-share .summary-rule-code {
+  color: var(--semantic-ok);
+}
+
+.summary-rule-chip.kind-shortcircuit .summary-rule-code {
+  color: var(--semantic-error);
+}
+
+.summary-chain-arrow {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  opacity: 0.65;
+}
+
+.summary-takeaways {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.summary-takeaway-text {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.62;
+  color: var(--ink-secondary);
+}
+
+.summary-heap-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.summary-heap-list li {
+  padding: 0.2rem 0.48rem;
+  border-radius: 4px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+/* V5 Focus-Visible Accessibility */
+.reduction-stepper button:focus-visible,
+.trace-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @media (max-width: 767px) {
+  .summary-rule-chain,
+  .summary-takeaway-row {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+
   .predict-options {
     grid-template-columns: 1fr;
   }
@@ -1962,7 +2337,8 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .predict-panel,
-  .predict-feedback {
+  .predict-feedback,
+  .variant-summary-card {
     animation: none;
   }
 

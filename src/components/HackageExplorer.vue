@@ -1209,13 +1209,20 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 .search-clear {
   display: grid;
   place-items: center;
-  min-width: 36px;
-  min-height: 36px;
-  margin-right: -0.35rem;
+  width: 28px;
+  height: 28px;
+  margin-right: -0.25rem;
   border: none;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-muted);
-  padding: 0.2rem;
+  padding: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.search-clear:hover {
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
 }
 
 .sub-filters {
@@ -1232,6 +1239,13 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   color: var(--ink-secondary);
   font-size: 0.78rem;
   font-weight: 500;
+  transition: border-color 0.14s var(--ease-out-quart), background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart);
+}
+
+.sub-pill:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
 }
 
 .sub-pill.is-active {
@@ -1249,6 +1263,11 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   background-color: var(--bg-surface);
   color: var(--ink-primary);
   font-size: 0.8rem;
+  transition: border-color 0.14s var(--ease-out-quart);
+}
+
+.pkg-select:hover {
+  border-color: var(--accent);
 }
 
 /* Results */
@@ -1309,12 +1328,18 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   min-width: 0;
   max-width: 100%;
   padding: 1.1rem 1.25rem;
-  border-radius: var(--radius-md);
+  border-radius: var(--surface-card-radius);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
+  transition: border-color 0.16s var(--ease-out-quart);
+}
+
+.sig-row:hover {
+  border-color: var(--border-strong);
 }
 
 .sig-row-head {
@@ -1362,6 +1387,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   max-width: 100%;
   padding: 0.75rem 0.95rem;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--border-code);
   background-color: var(--bg-code);
   color: var(--ink-code);
   font-size: 0.81rem;
@@ -1501,6 +1527,7 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   max-width: 100%;
   padding: 0.55rem 0.8rem;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--border-code);
   background-color: var(--bg-code);
   color: var(--ink-code);
   font-size: 0.79rem;
@@ -1525,12 +1552,18 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   min-width: 0;
   max-width: 100%;
   padding: 0.95rem 1.05rem;
-  border-radius: var(--radius-md);
+  border-radius: var(--surface-card-radius);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  transition: border-color 0.16s var(--ease-out-quart);
+}
+
+.pkg-row:hover {
+  border-color: var(--border-strong);
 }
 
 .pkg-row-head {

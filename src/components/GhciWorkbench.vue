@@ -1,3 +1,9 @@
+<script lang="ts">
+// Shared across drawer and sandbox instances so a dispatched nonce executes once
+// even when GhciWorkbench mounts lazily or switches between drawer and sandbox mode.
+let lastHandledIncomingNonce = 0;
+</script>
+
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import {
@@ -303,17 +309,22 @@ const closeDrawer = () => {
   emit('update:open', false);
 };
 
-// Auto-load and run code dispatched from chapters, labs, or Hackage cards
+// Auto-load and run code dispatched from chapters, labs, or Hackage cards.
+// `immediate: true` + `flush: 'post'` ensures the very first click executes
+// immediately even when GhciWorkbench is asynchronously mounted on demand.
 watch(
-  () => props.incomingCode?.nonce,
-  async (nonce) => {
-    if (!nonce || !props.incomingCode) return;
-    editorCode.value = props.incomingCode.code;
-    sourceLabel.value = props.incomingCode.label;
+  [() => props.incomingCode?.nonce, () => props.open || props.embedded],
+  async ([nonce, isVisible]) => {
+    const incoming = props.incomingCode;
+    if (!isVisible || !nonce || !incoming || nonce === lastHandledIncomingNonce) return;
+    lastHandledIncomingNonce = nonce;
+    editorCode.value = incoming.code;
+    sourceLabel.value = incoming.label;
     await nextTick();
-    await runCode(undefined, props.incomingCode.code, props.incomingCode.label);
+    await runCode(undefined, incoming.code, incoming.label);
     editorTextareaRef.value?.focus();
   },
+  { immediate: true, flush: 'post' },
 );
 
 const isLocalDevHost = () => {
@@ -1446,6 +1457,20 @@ onUnmounted(() => {
 .ghci-btn-ghost:hover {
   background: var(--bg-elevated, #efece5);
   color: var(--ink-primary, #181a1f);
+}
+
+.ghci-icon-btn:focus-visible,
+.ghci-status-badge:focus-visible,
+.ghci-probe-btn:focus-visible,
+.ghci-mode-select:focus-visible,
+.preset-chip:focus-visible,
+.starter-card:focus-visible,
+.entry-action-btn:focus-visible,
+.ghci-btn-run:focus-visible,
+.ghci-btn-type:focus-visible,
+.ghci-btn-ghost:focus-visible {
+  outline: 2px solid var(--accent, #1e5a50);
+  outline-offset: 2px;
 }
 
 .mono-num {

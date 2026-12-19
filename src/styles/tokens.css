@@ -135,3 +135,12 @@
   --shadow-float: 0 28px 60px -20px rgba(10, 11, 14, 0.72), 0 2px 8px rgba(10, 11, 14, 0.45);
   --backdrop-scrim: rgba(10, 11, 14, 0.64);
 }
+
+/* Balanced sidebar-to-measure proportion on 1280px laptops */
+@media (min-width: 1024px) and (max-width: 1360px) {
+  :root,
+  [data-reader-theme='paper'],
+  [data-reader-theme='ink'] {
+    --sidebar-width: 256px;
+  }
+}

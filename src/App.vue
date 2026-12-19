@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { Keyboard, X, BookOpen } from 'lucide-vue-next';
 import { chapters, learningStages } from './data/chapters';
 import { useGsap } from './composables/useGsap';
+import { createAsyncModeView } from './composables/useAsyncModeView';
 import type {
   AppMode,
   Chapter,
@@ -11,14 +12,89 @@ import type {
   ReductionScenarioId,
   TypeclassNodeId,
 } from './types/haskell';
+import type { IncomingGhciCode } from './components/GhciWorkbench.vue';
 import AppHeader from './components/AppHeader.vue';
 import ChapterSidebar from './components/ChapterSidebar.vue';
 import ChapterReader from './components/ChapterReader.vue';
-import ReductionLabView from './components/ReductionLabView.vue';
-import TypeclassGraph from './components/TypeclassGraph.vue';
-import H99Arena from './components/H99Arena.vue';
-import HackageExplorer from './components/HackageExplorer.vue';
-import GhciWorkbench, { type IncomingGhciCode } from './components/GhciWorkbench.vue';
+
+const asyncRetryKeys = reactive({
+  reduction: 0,
+  typeclass: 0,
+  h99: 0,
+  hackage: 0,
+  ghciSandbox: 0,
+  ghciDrawer: 0,
+});
+
+const ReductionLabView = createAsyncModeView(
+  () => import('./components/ReductionLabView.vue'),
+  {
+    label: '归约步进实验',
+    variant: 'page',
+    onRetry: () => {
+      asyncRetryKeys.reduction += 1;
+    },
+  },
+);
+
+const TypeclassGraph = createAsyncModeView(
+  () => import('./components/TypeclassGraph.vue'),
+  {
+    label: '类型类图谱',
+    variant: 'page',
+    onRetry: () => {
+      asyncRetryKeys.typeclass += 1;
+    },
+  },
+);
+
+const H99Arena = createAsyncModeView(
+  () => import('./components/H99Arena.vue'),
+  {
+    label: 'H-99 练习场',
+    variant: 'page',
+    onRetry: () => {
+      asyncRetryKeys.h99 += 1;
+    },
+  },
+);
+
+const HackageExplorer = createAsyncModeView(
+  () => import('./components/HackageExplorer.vue'),
+  {
+    label: 'Hackage 速查',
+    variant: 'page',
+    onRetry: () => {
+      asyncRetryKeys.hackage += 1;
+    },
+  },
+);
+
+const GhciSandboxView = createAsyncModeView(
+  () => import('./components/GhciWorkbench.vue'),
+  {
+    label: 'GHCi 沙盒',
+    variant: 'sandbox',
+    onRetry: () => {
+      asyncRetryKeys.ghciSandbox += 1;
+    },
+  },
+);
+
+const GhciDrawerView = createAsyncModeView(
+  () => import('./components/GhciWorkbench.vue'),
+  {
+    label: 'GHCi 抽屉',
+    variant: 'drawer',
+    onRetry: () => {
+      asyncRetryKeys.ghciDrawer += 1;
+    },
+    onClose: () => {
+      ghciOpen.value = false;
+      ghciHasOpened.value = false;
+    },
+  },
+);
 
 const STORAGE_KEYS = {
   chapterId: 'haskell-v2-active-chapter',
@@ -181,6 +257,7 @@ const readingProgress = ref<number>(0);
 const resumeBookmark = ref<LastReadingBookmark | null>(savedLastReading);
 const resumeBannerDismissed = ref<boolean>(false);
 const shortcutsOpen = ref<boolean>(false);
+const shortcutsDialogRef = ref<HTMLElement | null>(null);
 const shortcutsTriggerRef = ref<HTMLButtonElement | null>(null);
 const shortcutsCloseRef = ref<HTMLButtonElement | null>(null);
 
@@ -190,10 +267,23 @@ const targetTypeclassNode = ref<TypeclassNodeId | null>(null);
 const targetH99ProblemId = ref<string | null>(null);
 const targetHackageQuery = ref<string | null>(null);
 
-// GHCi Workbench Drawer + Incoming Code Dispatch
+// GHCi Workbench Drawer + Incoming Code Dispatch (lazy-mounted on first use, session preserved)
 const ghciOpen = ref<boolean>(false);
+const ghciHasOpened = ref<boolean>(initialHashRoute?.mode === 'sandbox');
 const incomingGhci = ref<IncomingGhciCode | null>(null);
 let ghciNonce = 1;
+
+watch(ghciOpen, (isOpen) => {
+  if (isOpen) {
+    ghciHasOpened.value = true;
+  }
+});
+
+watch(activeMode, (mode) => {
+  if (mode === 'sandbox') {
+    ghciHasOpened.value = true;
+  }
+});
 
 // Hash sync guard to avoid circular hashchange updates
 let lastWrittenHash: string | null = null;
@@ -508,6 +598,51 @@ const isEditableElement = (target: EventTarget | null): boolean => {
   return Boolean(target.closest('[contenteditable="true"]'));
 };
 
+const getFocusableElements = (container: HTMLElement | null): HTMLElement[] => {
+  if (!container) return [];
+  const selector = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(',');
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => !el.hasAttribute('disabled') && el.tabIndex !== -1 && el.offsetParent !== null,
+  );
+};
+
+const trapShortcutsFocus = (event: KeyboardEvent) => {
+  if (event.key !== 'Tab' || !shortcutsOpen.value) return;
+  const dialogEl = shortcutsDialogRef.value;
+  if (!dialogEl) return;
+
+  const focusables = getFocusableElements(dialogEl);
+  event.preventDefault();
+
+  if (focusables.length === 0) {
+    dialogEl.focus();
+    return;
+  }
+
+  if (focusables.length === 1) {
+    focusables[0]?.focus();
+    return;
+  }
+
+  const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const currentIdx = activeEl ? focusables.indexOf(activeEl) : -1;
+
+  if (event.shiftKey) {
+    const prevIdx = currentIdx <= 0 ? focusables.length - 1 : currentIdx - 1;
+    focusables[prevIdx]?.focus();
+  } else {
+    const nextIdx = currentIdx === -1 || currentIdx >= focusables.length - 1 ? 0 : currentIdx + 1;
+    focusables[nextIdx]?.focus();
+  }
+};
+
 const openShortcutsModal = async () => {
   shortcutsOpen.value = true;
   await nextTick();
@@ -520,6 +655,12 @@ const closeShortcutsModal = () => {
 };
 
 const handleGlobalKeydown = (event: KeyboardEvent) => {
+  // Keep Tab focus strictly inside the shortcuts dialog while it is open
+  if (shortcutsOpen.value && event.key === 'Tab') {
+    trapShortcutsFocus(event);
+    return;
+  }
+
   // Escape closes active overlays cleanly even if focus is inside them
   if (event.key === 'Escape') {
     if (shortcutsOpen.value) {
@@ -723,6 +864,7 @@ const handleToggleTheme = () => {
 };
 
 const handleLoadGhci = (code: string, label?: string) => {
+  ghciHasOpened.value = true;
   incomingGhci.value = {
     code,
     label,
@@ -862,6 +1004,7 @@ const handleSearchHackage = async (query: string) => {
       <!-- Mode 2: Equational Reduction & Evaluation Stepper Lab + Manim Motion Films -->
       <main v-else-if="activeMode === 'reduction'" class="standalone-main">
         <ReductionLabView
+          :key="asyncRetryKeys.reduction"
           :initial-scenario-id="targetReductionId"
           @load-ghci="handleLoadGhci"
           @select-chapter="handleSelectChapter"
@@ -872,16 +1015,19 @@ const handleSearchHackage = async (query: string) => {
       <!-- Mode 3: Interactive Typeclass Hierarchy Graph & Typed Holes Lab -->
       <main v-else-if="activeMode === 'typeclass'" class="standalone-main">
         <TypeclassGraph
+          :key="asyncRetryKeys.typeclass"
           :initial-node="targetTypeclassNode"
           @load-ghci="handleLoadGhci"
           @select-chapter="handleSelectChapter"
           @search-hackage="handleSearchHackage"
+          @open-h99="handleOpenH99"
         />
       </main>
 
       <!-- Mode 4: Ninety-Nine Haskell Problems (H-99) Practice Arena -->
       <main v-else-if="activeMode === 'h99'" class="standalone-main">
         <H99Arena
+          :key="asyncRetryKeys.h99"
           :initial-problem-id="targetH99ProblemId"
           @load-ghci="handleLoadGhci"
           @select-chapter="handleSelectChapter"
@@ -892,7 +1038,8 @@ const handleSearchHackage = async (query: string) => {
       <!-- Mode 5: Full-Workspace Embedded GHCi Sandbox -->
       <main v-else-if="activeMode === 'sandbox'" class="sandbox-main">
         <div class="sandbox-container">
-          <GhciWorkbench
+          <GhciSandboxView
+            :key="asyncRetryKeys.ghciSandbox"
             :open="true"
             :embedded="true"
             :incoming-code="incomingGhci"
@@ -903,15 +1050,17 @@ const handleSearchHackage = async (query: string) => {
       <!-- Mode 6: Hackage Authoritative Signatures & Package Explorer -->
       <main v-else class="standalone-main">
         <HackageExplorer
+          :key="asyncRetryKeys.hackage"
           :initial-query="targetHackageQuery"
           @load-ghci="handleLoadGhci"
         />
       </main>
     </div>
 
-    <!-- Global Slide-Over GHCi Drawer (active in all non-sandbox modes) -->
-    <GhciWorkbench
-      v-if="activeMode !== 'sandbox'"
+    <!-- Global Slide-Over GHCi Drawer (lazy-mounted on first use, retains REPL session across toggles) -->
+    <GhciDrawerView
+      v-if="activeMode !== 'sandbox' && (ghciHasOpened || ghciOpen)"
+      :key="asyncRetryKeys.ghciDrawer"
       v-model:open="ghciOpen"
       :embedded="false"
       :incoming-code="incomingGhci"
@@ -954,10 +1103,12 @@ const handleSearchHackage = async (query: string) => {
         @click.self="closeShortcutsModal"
       >
         <div
+          ref="shortcutsDialogRef"
           class="shortcuts-dialog"
           role="dialog"
           aria-modal="true"
           aria-labelledby="shortcuts-dialog-title"
+          tabindex="-1"
         >
           <div class="shortcuts-head">
             <div class="shortcuts-title-wrap">
@@ -976,52 +1127,165 @@ const handleSearchHackage = async (query: string) => {
           </div>
 
           <p class="shortcuts-note">
-            在输入框、代码编辑器内输入文字时，全局快捷键会自动停用。
+            在输入框、代码编辑器内输入文字时，全局导航快捷键会自动停用；实验内快捷键在对应页面或焦点处于组件内时生效。
           </p>
 
-          <dl class="shortcuts-list">
-            <div class="shortcut-row">
-              <dt class="shortcut-keys">
-                <kbd>1</kbd> <span class="key-sep">–</span> <kbd>6</kbd>
-              </dt>
-              <dd class="shortcut-desc">切换 6 个顶层模式（精读 / 归约 / 类型类 / H-99 / 沙盒 / Hackage）</dd>
-            </div>
+          <div class="shortcuts-grid">
+            <!-- 1. 全局 -->
+            <section class="shortcuts-group" aria-labelledby="sc-group-global">
+              <h3 id="sc-group-global" class="shortcuts-group-title">全局</h3>
+              <dl class="shortcuts-list">
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>1</kbd><span class="key-sep">–</span><kbd>6</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">切换六个顶层模式</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>g</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">开关侧边 GHCi 抽屉</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>?</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">打开或关闭快捷键说明</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>Esc</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">关闭当前弹层或 GHCi 抽屉</dd>
+                </div>
+              </dl>
+            </section>
 
-            <div class="shortcut-row">
-              <dt class="shortcut-keys">
-                <kbd>j</kbd> <span class="key-sep">/</span> <kbd>Alt</kbd><span class="key-sep">+</span><kbd>→</kbd>
-              </dt>
-              <dd class="shortcut-desc">精读模式下前往下一章</dd>
-            </div>
+            <!-- 2. 精读 -->
+            <section class="shortcuts-group" aria-labelledby="sc-group-reader">
+              <h3 id="sc-group-reader" class="shortcuts-group-title">精读</h3>
+              <dl class="shortcuts-list">
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>k</kbd><span class="key-sep">/</span><kbd>Alt</kbd><span class="key-sep">+</span><kbd>←</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">返回上一章</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>j</kbd><span class="key-sep">/</span><kbd>Alt</kbd><span class="key-sep">+</span><kbd>→</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">前往下一章</dd>
+                </div>
+              </dl>
+            </section>
 
-            <div class="shortcut-row">
-              <dt class="shortcut-keys">
-                <kbd>k</kbd> <span class="key-sep">/</span> <kbd>Alt</kbd><span class="key-sep">+</span><kbd>←</kbd>
-              </dt>
-              <dd class="shortcut-desc">精读模式下返回上一章</dd>
-            </div>
+            <!-- 3. 归约步进 -->
+            <section class="shortcuts-group" aria-labelledby="sc-group-reduction">
+              <h3 id="sc-group-reduction" class="shortcuts-group-title">归约步进</h3>
+              <dl class="shortcuts-list">
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>←</kbd><span class="key-sep">/</span><kbd>→</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">单步后退 / 前进</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>Space</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">播放或暂停自动步进</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>Home</kbd><span class="key-sep">/</span><kbd>End</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">跳至起点 / 最终结果</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>P</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">切换单步预测模式</dd>
+                </div>
+              </dl>
+            </section>
 
-            <div class="shortcut-row">
-              <dt class="shortcut-keys">
-                <kbd>g</kbd>
-              </dt>
-              <dd class="shortcut-desc">打开或收起侧边 GHCi 抽屉（沙盒模式外）</dd>
-            </div>
+            <!-- 4. H-99 练习场 -->
+            <section class="shortcuts-group" aria-labelledby="sc-group-h99">
+              <h3 id="sc-group-h99" class="shortcuts-group-title">H-99 练习场</h3>
+              <dl class="shortcuts-list">
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>[</kbd><span class="key-sep">/</span><kbd>]</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">切换上一题 / 下一题（亦支持 <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>）</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>/</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">聚焦题目搜索框</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>Ctrl</kbd><span class="key-sep">/</span><kbd>⌘</kbd><span class="key-sep">+</span><kbd>Enter</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">运行编辑器校验</dd>
+                </div>
+              </dl>
+            </section>
 
-            <div class="shortcut-row">
-              <dt class="shortcut-keys">
-                <kbd>?</kbd>
-              </dt>
-              <dd class="shortcut-desc">打开或关闭本快捷键说明</dd>
-            </div>
+            <!-- 5. 类型类图谱 -->
+            <section class="shortcuts-group" aria-labelledby="sc-group-typeclass">
+              <h3 id="sc-group-typeclass" class="shortcuts-group-title">类型类图谱</h3>
+              <dl class="shortcuts-list">
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">在 14 个节点间移动（或用 <kbd>Tab</kbd>）</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>Enter</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">选中当前聚焦节点</dd>
+                </div>
+              </dl>
+            </section>
 
-            <div class="shortcut-row">
-              <dt class="shortcut-keys">
-                <kbd>Esc</kbd>
-              </dt>
-              <dd class="shortcut-desc">关闭当前弹层、GHCi 抽屉或移动端目录</dd>
-            </div>
-          </dl>
+            <!-- 6. GHCi 沙盒 / 抽屉 -->
+            <section class="shortcuts-group" aria-labelledby="sc-group-ghci">
+              <h3 id="sc-group-ghci" class="shortcuts-group-title">GHCi 沙盒 / 抽屉</h3>
+              <dl class="shortcuts-list">
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>Ctrl</kbd><span class="key-sep">/</span><kbd>⌘</kbd><span class="key-sep">+</span><kbd>Enter</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">运行表达式（加 <kbd>Shift</kbd> 查 <code>:t</code>）</dd>
+                </div>
+                <div class="shortcut-row">
+                  <dt class="shortcut-keys">
+                    <kbd>↑</kbd><span class="key-sep">/</span><kbd>↓</kbd>
+                  </dt>
+                  <dd class="shortcut-desc">单行输入时浏览命令历史</dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+
+          <div class="shortcuts-foot">
+            <span class="shortcuts-foot-hint">按 <kbd>Tab</kbd> 在弹窗内循环焦点 · 按 <kbd>Esc</kbd> 或 <kbd>?</kbd> 关闭</span>
+            <button
+              type="button"
+              class="btn-secondary shortcuts-done-btn"
+              @click="closeShortcutsModal"
+            >
+              完成
+            </button>
+          </div>
         </div>
       </div>
     </Transition>
@@ -1064,7 +1328,7 @@ const handleSearchHackage = async (query: string) => {
 .sandbox-main {
   flex: 1;
   width: 100%;
-  padding: 1rem clamp(0.85rem, 2.5vw, 2rem);
+  padding: 1.25rem clamp(1rem, 2.5vw, 2rem) 4.25rem;
   display: flex;
   justify-content: center;
 }
@@ -1197,10 +1461,10 @@ const handleSearchHackage = async (query: string) => {
 
 .shortcuts-dialog {
   width: 100%;
-  max-width: 460px;
-  max-height: calc(100dvh - 2rem);
+  max-width: 780px;
+  max-height: calc(100dvh - 2.5rem);
   overflow-y: auto;
-  padding: 1.2rem 1.3rem 1.35rem;
+  padding: 1.25rem 1.45rem 1.25rem;
   border-radius: var(--surface-plate-radius);
   border: 1px solid var(--border-strong);
   background-color: var(--bg-surface);
@@ -1229,7 +1493,7 @@ const handleSearchHackage = async (query: string) => {
 
 .shortcuts-title {
   font-family: var(--font-display);
-  font-size: 1.2rem;
+  font-size: 1.22rem;
   font-weight: 600;
   color: var(--ink-primary);
 }
@@ -1238,62 +1502,125 @@ const handleSearchHackage = async (query: string) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .shortcuts-close-btn:hover {
   background-color: var(--bg-elevated);
+  border-color: var(--border-subtle);
   color: var(--ink-primary);
 }
 
 .shortcuts-note {
-  margin-top: 0.75rem;
+  margin-top: 0.72rem;
   font-size: 0.8rem;
   line-height: 1.55;
   color: var(--ink-muted);
 }
 
-.shortcuts-list {
-  margin: 0.9rem 0 0;
+.shortcuts-grid {
+  margin-top: 0.95rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem 1.05rem;
+}
+
+.shortcuts-group {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.42rem;
+  padding: 0.78rem 0.88rem;
+  border-radius: var(--surface-card-radius);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+}
+
+.shortcuts-group-title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+  padding-bottom: 0.34rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.shortcuts-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
 }
 
 .shortcut-row {
   display: grid;
-  grid-template-columns: 7.5rem minmax(0, 1fr);
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.48rem 0.6rem;
-  border-radius: var(--radius-sm);
-  background-color: var(--bg-canvas);
-  border: 1px solid var(--border-subtle);
+  grid-template-columns: minmax(6.2rem, auto) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.55rem;
+  padding: 0.24rem 0;
 }
 
 .shortcut-keys {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.25rem;
+  gap: 0.2rem;
 }
 
 .key-sep {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   color: var(--ink-muted);
 }
 
 .shortcut-desc {
   margin: 0;
-  font-size: 0.83rem;
+  font-size: 0.8rem;
   line-height: 1.48;
   color: var(--ink-secondary);
+}
+
+.shortcut-desc kbd {
+  font-size: 0.69rem;
+  padding: 0.05rem 0.32rem;
+}
+
+.shortcut-desc code {
+  font-size: 0.76rem;
+  padding: 0.04rem 0.28rem;
+  border-radius: 3px;
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
+}
+
+.shortcuts-foot {
+  margin-top: 1rem;
+  padding-top: 0.78rem;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.shortcuts-foot-hint {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.shortcuts-foot-hint kbd {
+  font-size: 0.69rem;
+  padding: 0.05rem 0.32rem;
+}
+
+.shortcuts-done-btn {
+  min-height: 32px;
+  padding: 0.26rem 0.85rem;
+  font-size: 0.78rem;
 }
 
 .dialog-fade-enter-active,
@@ -1330,9 +1657,18 @@ const handleSearchHackage = async (query: string) => {
     min-width: 40px;
   }
 
+  .shortcuts-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .shortcut-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.35rem;
+    gap: 0.25rem;
+  }
+
+  .shortcuts-foot {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 </style>

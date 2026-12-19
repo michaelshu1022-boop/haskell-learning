@@ -222,6 +222,11 @@ const handleVerifyInGhci = () => {
   flex-shrink: 0;
 }
 
+.manim-plate button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .video-frame {
   background-color: var(--bg-code);
   aspect-ratio: 16 / 9;

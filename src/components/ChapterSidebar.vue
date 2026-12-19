@@ -86,6 +86,14 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
         >
           <X :size="16" />
         </button>
+        <div class="sidebar-progress-rule" aria-hidden="true">
+          <div
+            class="sidebar-progress-fill"
+            :style="{
+              transform: `scaleX(${chapters.length > 0 ? Math.min(1, completedIds.length / chapters.length) : 0})`,
+            }"
+          />
+        </div>
       </div>
 
       <nav class="sidebar-scroll" aria-label="章节列表">
@@ -207,12 +215,33 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 }
 
 .sidebar-head {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.9rem 1rem 0.7rem;
+  padding: 0.85rem 1rem 0.72rem;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
+}
+
+.sidebar-progress-rule {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sidebar-progress-fill {
+  width: 100%;
+  height: 100%;
+  background-color: var(--accent);
+  opacity: 0.75;
+  transform-origin: left center;
+  transition: transform 0.24s var(--ease-out-quart);
 }
 
 .sidebar-title-group {
@@ -312,6 +341,7 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 
 .chapter-item.is-active > .chapter-btn {
   background-color: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
   color: var(--ink-primary);
   font-weight: 600;
 }

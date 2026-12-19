@@ -178,7 +178,7 @@ export const CHAPTER_KNOWLEDGE: Record<number, ChapterKnowledge> = {
     ],
     deepInsights: [
       {
-        title: 'String 本质是 [Char] 单向链表：学习方便，生产慎用',
+        title: 'String 即 [Char] 单向链表：学习方便，生产慎用',
         tag: '空间泄漏',
         source: 'HaskellWiki · Strings',
         body: 'Prelude 中的 String = [Char] 每个字符都要占用多个机器字（构造子 + 指针 + 字符盒装），处理数 MB 以上文本时会带来严重内存膨胀。教材阶段用 String 精通列表操作，真实项目处理文本请果断切换为 Data.Text 或 Data.ByteString。',
@@ -258,7 +258,7 @@ export const CHAPTER_KNOWLEDGE: Record<number, ChapterKnowledge> = {
         title: 'Int vs Integer 与数值字面量多态（Num a => a）',
         tag: '工程实践',
         source: 'HaskellWiki · Common Misunderstandings',
-        body: '整数字面量 5 在 Haskell 中并非固定 Int，而是多态值 Num a => a，因此能无缝参与 Double 或 Integer 运算；但已定型的 Int 不会自动隐式转为 Double，必须显式调用 fromIntegral。',
+        body: '整数字面量 5 在 Haskell 中并非固定 Int，而是多态值 Num a => a，因此能直接参与 Double 或 Integer 运算；但已定型的 Int 不会自动隐式转为 Double，必须显式调用 fromIntegral。',
         code: '-- fromIntegral 将任意 Integral 提升为通用 Num\naverage :: [Int] -> Double\naverage xs = fromIntegral (sum xs) / fromIntegral (length xs)',
       },
     ],

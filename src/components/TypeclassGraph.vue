@@ -187,6 +187,7 @@ function findNextNodeInDirection(
 }
 
 function handleNodeKeydown(node: TypeclassNode, event: KeyboardEvent) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (
     event.key === 'ArrowLeft' ||
     event.key === 'ArrowRight' ||
@@ -2597,6 +2598,28 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
 .candidate-pill:active,
 .graph-fit-btn:active {
   transform: translateY(1px) scale(0.985);
+}
+
+/* V5 Keyboard Focus-Visible Accessibility */
+.tc-node:focus-visible {
+  outline: none;
+}
+
+.tc-node:focus-visible .node-box {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.tc-node:focus-visible .node-halo {
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 0.9;
+}
+
+.typeclass-lab button:focus-visible,
+.typeclass-lab a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 @keyframes tc-feedback-in {

@@ -33,6 +33,7 @@ import {
   RefreshCw,
   History,
   ArrowRight,
+  Columns2,
 } from 'lucide-vue-next';
 import {
   probeGhciHealth,
@@ -176,6 +177,8 @@ const lastVisitedProblemId = ref<string | null>(null);
 // Workspace interactive state
 const hintLevelByProblem = ref<Record<string, number>>({});
 const solutionsOpen = ref(false);
+const compareSideBySide = ref(false);
+const breakdownExpanded = ref(true);
 const activeSolutionIndex = ref(0);
 const verifying = ref(false);
 const verifyResult = ref<VerificationResult | null>(null);
@@ -325,6 +328,78 @@ const solvedCountByCategory = computed<Record<string, number>>(() => {
   }
   return map;
 });
+
+const categoryBreakdown = computed(() => {
+  const cats = dataset.value?.categories ?? [];
+  return [...cats]
+    .sort((a, b) => b.count - a.count)
+    .map((cat) => {
+      const solved = solvedCountByCategory.value[cat.id] ?? 0;
+      const pct = cat.count > 0 ? Math.round((solved / cat.count) * 100) : 0;
+      return {
+        id: cat.id,
+        labelZh: cat.labelZh,
+        solved,
+        total: cat.count,
+        pct,
+      };
+    });
+});
+
+const DIFFICULTY_BUCKETS: {
+  id: Exclude<DifficultyFilter, 'all'>;
+  label: string;
+}[] = [
+  { id: '*', label: '* 入门' },
+  { id: '**', label: '** 进阶' },
+  { id: '***', label: '*** 挑战' },
+  { id: 'unrated', label: '未标注' },
+];
+
+const difficultyBreakdown = computed(() => {
+  const totals: Record<Exclude<DifficultyFilter, 'all'>, number> = {
+    '*': 0,
+    '**': 0,
+    '***': 0,
+    unrated: 0,
+  };
+  const solved: Record<Exclude<DifficultyFilter, 'all'>, number> = {
+    '*': 0,
+    '**': 0,
+    '***': 0,
+    unrated: 0,
+  };
+  for (const p of allProblems.value) {
+    const bucket: Exclude<DifficultyFilter, 'all'> =
+      p.difficulty === '*' || p.difficulty === '**' || p.difficulty === '***'
+        ? p.difficulty
+        : 'unrated';
+    totals[bucket] += 1;
+    if (statusMap.value[p.id] === 'solved') {
+      solved[bucket] += 1;
+    }
+  }
+  return DIFFICULTY_BUCKETS.map((b) => {
+    const total = totals[b.id];
+    const done = solved[b.id];
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    return {
+      id: b.id,
+      label: b.label,
+      solved: done,
+      total,
+      pct,
+    };
+  });
+});
+
+function toggleCategoryFilter(catId: H99Category) {
+  selectedCategory.value = selectedCategory.value === catId ? 'all' : catId;
+}
+
+function toggleDifficultyFilter(diffId: Exclude<DifficultyFilter, 'all'>) {
+  selectedDifficulty.value = selectedDifficulty.value === diffId ? 'all' : diffId;
+}
 
 const filteredProblems = computed<H99Problem[]>(() => {
   const query = searchQuery.value.trim().toLowerCase();
@@ -541,10 +616,18 @@ function isEditableElement(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
-function handleGlobalKeydown(e: KeyboardEvent) {
-  if (isEditableElement(e.target)) return;
+function isInsideOpenDialog(target: EventTarget | null): boolean {
+  if (target instanceof HTMLElement && target.closest('[role="dialog"]')) return true;
+  return Boolean(document.querySelector('.shortcuts-dialog'));
+}
 
-  if ((e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey) || (e.altKey && e.key === 'ArrowLeft')) {
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (isEditableElement(e.target) || isInsideOpenDialog(e.target)) return;
+
+  if (
+    (e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey) ||
+    (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'ArrowLeft')
+  ) {
     if (prevProblem.value) {
       e.preventDefault();
       selectProblemById(prevProblem.value.id, false);
@@ -552,7 +635,10 @@ function handleGlobalKeydown(e: KeyboardEvent) {
     return;
   }
 
-  if ((e.key === ']' && !e.metaKey && !e.ctrlKey && !e.altKey) || (e.altKey && e.key === 'ArrowRight')) {
+  if (
+    (e.key === ']' && !e.metaKey && !e.ctrlKey && !e.altKey) ||
+    (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'ArrowRight')
+  ) {
     if (nextProblem.value) {
       e.preventDefault();
       selectProblemById(nextProblem.value.id, false);
@@ -1140,8 +1226,11 @@ function openHintsFromResult() {
   });
 }
 
-function openSolutionsFromResult() {
+function openSolutionsFromResult(sideBySide = false) {
   solutionsOpen.value = true;
+  if (sideBySide) {
+    compareSideBySide.value = true;
+  }
   nextTick(() => {
     document.getElementById('h99-solutions-section')?.scrollIntoView({
       behavior: 'smooth',
@@ -1161,6 +1250,92 @@ const activeSolution = computed(() => {
   if (sols.length === 0) return null;
   const idx = Math.min(activeSolutionIndex.value, sols.length - 1);
   return sols[idx];
+});
+
+interface CodeStructuralProfile {
+  nonEmptyLines: number;
+  traits: string[];
+}
+
+function analyzeCodeStructure(code: string): CodeStructuralProfile {
+  const rawLines = code.split(/\r?\n/);
+  const meaningfulLines = rawLines
+    .map((line) => line.replace(/--.*$/, '').trim())
+    .filter((line) => line.length > 0);
+  const joined = meaningfulLines.join('\n');
+
+  const traits: string[] = [];
+
+  if (/\b(foldr1?|foldl1?'?|foldMap|scanl1?|scanr1?)\b/.test(joined)) {
+    traits.push('高阶折叠 (fold/scan)');
+  }
+  if (
+    /\b(map|filter|concatMap|concat|zip|zipWith|group|span|break|takeWhile|dropWhile|splitAt|reverse|replicate|uncurry|curry|flip|const|head|tail|init|last|elem|nub|sort|partition|iterate)\b/.test(
+      joined,
+    )
+  ) {
+    traits.push('标准库组合子');
+  }
+  if (/(?:\s\.\s|\s\$\s|&&&|<\*>|<\$>|>>=|=<<)/.test(joined)) {
+    traits.push('函数组合 / Point-free 管道');
+  }
+
+  // Detect self-recursion on top-level or local bindings
+  const definedFns = new Set<string>();
+  const rhsBodies: string[] = [];
+  for (const line of meaningfulLines) {
+    const defMatch = line.match(/^([a-z_][a-zA-Z0-9_']*)\b[^=]*=(?!=)(.*)$/);
+    if (defMatch && defMatch[1] !== 'where' && defMatch[1] !== 'let' && defMatch[1] !== 'in') {
+      definedFns.add(defMatch[1]);
+      rhsBodies.push(defMatch[2]);
+    } else if (line.includes('=') && !line.includes('==') && !line.includes('/=') && !line.includes('<=') && !line.includes('>=')) {
+      rhsBodies.push(line.slice(line.indexOf('=') + 1));
+    }
+  }
+  const rhsAll = rhsBodies.join('\n');
+  let hasRecursion = false;
+  for (const fn of definedFns) {
+    const escaped = fn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\b${escaped}\\b`).test(rhsAll)) {
+      hasRecursion = true;
+      break;
+    }
+  }
+  if (hasRecursion) {
+    traits.push('显式递归');
+  }
+  if (/\[\s*[^\]|]+\|\s*[^\]|]+<-/.test(joined)) {
+    traits.push('列表推导');
+  }
+  if (/\b(where|let)\b/.test(joined)) {
+    traits.push('局部辅助定义 (where/let)');
+  }
+  if (/\b(case|if)\b/.test(joined) || /^\|\s/.test(joined) || /\s\|\s[^|]/.test(joined)) {
+    traits.push('条件守卫 / 分支匹配');
+  }
+
+  return {
+    nonEmptyLines: meaningfulLines.length,
+    traits,
+  };
+}
+
+const solutionComparison = computed(() => {
+  const sol = activeSolution.value;
+  if (!sol) return null;
+  const draftTrimmed = currentDraft.value.trim();
+  const solProfile = analyzeCodeStructure(sol.code);
+  const draftProfile = draftTrimmed ? analyzeCodeStructure(draftTrimmed) : null;
+
+  return {
+    hasDraft: Boolean(draftTrimmed),
+    draftLines: draftProfile?.nonEmptyLines ?? 0,
+    draftTraits: draftProfile?.traits ?? [],
+    solLines: solProfile.nonEmptyLines,
+    solTraits: solProfile.traits,
+    cleanedNote: sol.note ? cleanSolutionNote(sol.note) : '',
+    approachHint: activeProblem.value?.hints.approach ?? '',
+  };
 });
 </script>
 
@@ -1185,6 +1360,17 @@ const activeSolution = computed(() => {
             <span v-if="attemptedCount > 0" class="h99-progress-sep" aria-hidden="true">·</span>
             <span v-if="attemptedCount > 0" class="h99-progress-muted">尝试中 {{ attemptedCount }}</span>
             <span class="h99-progress-pct mono-num">{{ progressPercent }}%</span>
+            <button
+              v-if="!loading && dataset"
+              type="button"
+              class="h99-breakdown-toggle"
+              :aria-expanded="breakdownExpanded"
+              @click="breakdownExpanded = !breakdownExpanded"
+            >
+              <span>{{ breakdownExpanded ? '收起分布' : '进度分布' }}</span>
+              <ChevronUp v-if="breakdownExpanded" :size="12" />
+              <ChevronDown v-else :size="12" />
+            </button>
           </div>
           <div
             class="h99-progress-track"
@@ -1264,6 +1450,67 @@ const activeSolution = computed(() => {
 
     <!-- Loaded Arena -->
     <template v-else-if="dataset">
+      <!-- Compact Editorial Progress Breakdown (Category & Difficulty Click-to-Filter) -->
+      <section
+        v-if="breakdownExpanded"
+        class="h99-breakdown-strip"
+        aria-label="按分类与难度进度分布"
+      >
+        <div class="h99-breakdown-row">
+          <span class="h99-breakdown-label">按分类</span>
+          <div class="h99-breakdown-items" role="group" aria-label="按分类进度筛选">
+            <button
+              v-for="cat in categoryBreakdown"
+              :key="cat.id"
+              type="button"
+              class="h99-breakdown-item"
+              :class="{
+                'is-active': selectedCategory === cat.id,
+                'is-complete': cat.total > 0 && cat.solved === cat.total,
+              }"
+              :aria-pressed="selectedCategory === cat.id"
+              :title="`${cat.labelZh}：已通过 ${cat.solved} / ${cat.total}（点击筛选，再次点击重置）`"
+              @click="toggleCategoryFilter(cat.id)"
+            >
+              <span class="h99-bd-meta">
+                <span class="h99-bd-name">{{ cat.labelZh }}</span>
+                <span class="h99-bd-ratio mono-num">{{ cat.solved }}/{{ cat.total }}</span>
+              </span>
+              <span class="h99-bd-track" aria-hidden="true">
+                <span class="h99-bd-fill" :style="{ width: `${cat.pct}%` }" />
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="h99-breakdown-row">
+          <span class="h99-breakdown-label">按难度</span>
+          <div class="h99-breakdown-items h99-breakdown-items--diff" role="group" aria-label="按难度进度筛选">
+            <button
+              v-for="diff in difficultyBreakdown"
+              :key="diff.id"
+              type="button"
+              class="h99-breakdown-item"
+              :class="{
+                'is-active': selectedDifficulty === diff.id,
+                'is-complete': diff.total > 0 && diff.solved === diff.total,
+              }"
+              :aria-pressed="selectedDifficulty === diff.id"
+              :title="`${diff.label}：已通过 ${diff.solved} / ${diff.total}（点击筛选，再次点击重置）`"
+              @click="toggleDifficultyFilter(diff.id)"
+            >
+              <span class="h99-bd-meta">
+                <span class="h99-bd-name">{{ diff.label }}</span>
+                <span class="h99-bd-ratio mono-num">{{ diff.solved }}/{{ diff.total }}</span>
+              </span>
+              <span class="h99-bd-track" aria-hidden="true">
+                <span class="h99-bd-fill" :style="{ width: `${diff.pct}%` }" />
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- Filter Controls -->
       <div class="h99-filters-bar">
         <!-- Category Pills -->
@@ -1901,7 +2148,7 @@ const activeSolution = computed(() => {
                   <button
                     type="button"
                     class="h99-btn h99-btn--subtle"
-                    @click="openSolutionsFromResult"
+                    @click="openSolutionsFromResult(false)"
                   >
                     <Eye :size="14" />
                     <span>对照社区解法</span>
@@ -1917,6 +2164,21 @@ const activeSolution = computed(() => {
                 </div>
               </div>
 
+              <!-- Quick follow-up actions on pass -->
+              <div
+                v-if="verifyResult.kind === 'pass' && activeProblem.solutionCount > 0"
+                class="h99-result-actions"
+              >
+                <button
+                  type="button"
+                  class="h99-btn h99-btn--outline"
+                  @click="openSolutionsFromResult(true)"
+                >
+                  <Columns2 :size="14" />
+                  <span>与社区解法并排对照</span>
+                </button>
+              </div>
+
               <!-- Quick follow-up actions on mismatch / error -->
               <div
                 v-if="verifyResult.kind === 'mismatch' || verifyResult.kind === 'error'"
@@ -1929,7 +2191,7 @@ const activeSolution = computed(() => {
                 <button
                   type="button"
                   class="h99-btn h99-btn--subtle"
-                  @click="openSolutionsFromResult"
+                  @click="openSolutionsFromResult(false)"
                 >
                   <Eye :size="14" />
                   <span>对照社区解法</span>
@@ -2099,79 +2361,216 @@ const activeSolution = computed(() => {
               </div>
 
               <template v-else-if="activeSolution">
-                <!-- Variant Tabs -->
-                <div
-                  v-if="activeProblem.solutions.length > 1"
-                  class="h99-sol-tabs"
-                  role="tablist"
-                  aria-label="社区解法切换"
-                >
-                  <button
-                    v-for="(sol, idx) in activeProblem.solutions"
-                    :key="sol.variant"
-                    type="button"
-                    role="tab"
-                    :aria-selected="activeSolutionIndex === idx"
-                    class="h99-sol-tab"
-                    :class="{ 'is-active': activeSolutionIndex === idx }"
-                    @click="activeSolutionIndex = idx"
+                <!-- Variant Tabs + Side-by-Side Comparison Toggle -->
+                <div class="h99-sol-toolbar">
+                  <div
+                    v-if="activeProblem.solutions.length > 1"
+                    class="h99-sol-tabs"
+                    role="tablist"
+                    aria-label="社区解法切换"
                   >
-                    解法 {{ sol.variant }}
+                    <button
+                      v-for="(sol, idx) in activeProblem.solutions"
+                      :key="sol.variant"
+                      type="button"
+                      role="tab"
+                      :aria-selected="activeSolutionIndex === idx"
+                      class="h99-sol-tab"
+                      :class="{ 'is-active': activeSolutionIndex === idx }"
+                      @click="activeSolutionIndex = idx"
+                    >
+                      解法 {{ sol.variant }}
+                    </button>
+                  </div>
+                  <span v-else class="h99-sol-single-tag mono-num">
+                    解法 {{ activeSolution.variant }}
+                  </span>
+
+                  <button
+                    type="button"
+                    class="h99-compare-toggle"
+                    :class="{ 'is-active': compareSideBySide }"
+                    :aria-pressed="compareSideBySide"
+                    @click="compareSideBySide = !compareSideBySide"
+                  >
+                    <Columns2 :size="14" />
+                    <span>{{ compareSideBySide ? '退出并排对照' : '与我的草稿并排对照' }}</span>
                   </button>
                 </div>
 
-                <!-- Solution Note -->
-                <p v-if="activeSolution.note" class="h99-sol-note">
-                  {{ cleanSolutionNote(activeSolution.note) }}
-                </p>
+                <!-- Side-by-Side Comparison View (Read-only Draft vs Community Solution) -->
+                <template v-if="compareSideBySide && solutionComparison">
+                  <div class="h99-compare-grid" aria-label="草稿与社区解法并排对照">
+                    <!-- Left Pane: User Draft (Strictly Read-Only Preview) -->
+                    <div class="h99-code-section h99-compare-pane">
+                      <div class="h99-code-header">
+                        <span class="h99-code-title">
+                          <FileCode2 :size="14" />
+                          <span>我的当前草稿</span>
+                          <span class="h99-compare-badge mono-num">只读预览</span>
+                        </span>
+                        <span v-if="solutionComparison.hasDraft" class="h99-compare-lines mono-num">
+                          {{ solutionComparison.draftLines }} 行代码
+                        </span>
+                      </div>
+                      <pre
+                        v-if="solutionComparison.hasDraft"
+                        class="h99-code-pre h99-compare-pre"
+                      ><code>{{ currentDraft }}</code></pre>
+                      <div v-else class="h99-compare-empty">
+                        <p>当前尚未编写草稿。可在上方代码区写下你的思路，此处会自动只读同步以便对照（不会改动你的草稿）。</p>
+                      </div>
+                    </div>
 
-                <!-- Solution Code Block -->
-                <div class="h99-code-section">
-                  <div class="h99-code-header">
-                    <span class="h99-code-title">
-                      <Code2 :size="14" />
-                      解法 {{ activeSolution.variant }} · Haskell
-                    </span>
-                    <div class="h99-code-header-actions">
-                      <button
-                        type="button"
-                        class="h99-code-action"
-                        @click="
-                          copyText(
-                            `sol-${activeProblem.id}-${activeSolution.variant}`,
-                            activeSolution.code,
-                          )
-                        "
-                      >
-                        <Check
-                          v-if="copiedKey === `sol-${activeProblem.id}-${activeSolution.variant}`"
-                          :size="13"
-                        />
-                        <Copy v-else :size="13" />
-                        <span>{{
-                          copiedKey === `sol-${activeProblem.id}-${activeSolution.variant}`
-                            ? '已复制'
-                            : '复制代码'
-                        }}</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="h99-code-action h99-code-action--accent"
-                        @click="
-                          sendSolutionToGhci(
-                            activeProblem,
-                            activeSolution.code,
-                            activeSolution.variant,
-                          )
-                        "
-                      >
-                        <Play :size="13" />
-                        <span>送入 GHCi</span>
-                      </button>
+                    <!-- Right Pane: Active Community Variant -->
+                    <div class="h99-code-section h99-compare-pane">
+                      <div class="h99-code-header">
+                        <span class="h99-code-title">
+                          <Code2 :size="14" />
+                          <span>社区参考解法 {{ activeSolution.variant }}</span>
+                        </span>
+                        <div class="h99-code-header-actions">
+                          <button
+                            type="button"
+                            class="h99-code-action"
+                            @click="
+                              copyText(
+                                `sol-${activeProblem.id}-${activeSolution.variant}`,
+                                activeSolution.code,
+                              )
+                            "
+                          >
+                            <Check
+                              v-if="copiedKey === `sol-${activeProblem.id}-${activeSolution.variant}`"
+                              :size="13"
+                            />
+                            <Copy v-else :size="13" />
+                            <span>{{
+                              copiedKey === `sol-${activeProblem.id}-${activeSolution.variant}`
+                                ? '已复制'
+                                : '复制代码'
+                            }}</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="h99-code-action h99-code-action--accent"
+                            @click="
+                              sendSolutionToGhci(
+                                activeProblem,
+                                activeSolution.code,
+                                activeSolution.variant,
+                              )
+                            "
+                          >
+                            <Play :size="13" />
+                            <span>送入 GHCi</span>
+                          </button>
+                        </div>
+                      </div>
+                      <pre class="h99-code-pre h99-compare-pre"><code>{{ activeSolution.code }}</code></pre>
                     </div>
                   </div>
-                  <pre class="h99-code-pre"><code>{{ activeSolution.code }}</code></pre>
-                </div>
+
+                  <!-- Restrained Difference & Approach Notes -->
+                  <div class="h99-compare-notes" aria-label="差异与思路对照">
+                    <div class="h99-compare-notes-head">差异与思路对照</div>
+                    <ul class="h99-compare-cue-list">
+                      <li v-if="solutionComparison.hasDraft">
+                        <strong>体量对比：</strong>
+                        <span>你的草稿共 {{ solutionComparison.draftLines }} 行有效代码，社区解法 {{ activeSolution.variant }} 共 {{ solutionComparison.solLines }} 行。</span>
+                      </li>
+                      <li v-else>
+                        <strong>对照建议：</strong>
+                        <span>先写出自己的初始版本（哪怕是朴素递归），再与右侧社区变体比较会更容易看出函数组合或折叠的简化点。</span>
+                      </li>
+                      <li>
+                        <strong>写法特征：</strong>
+                        <span v-if="solutionComparison.hasDraft">
+                          你的草稿侧重「{{
+                            solutionComparison.draftTraits.length > 0
+                              ? solutionComparison.draftTraits.join('、')
+                              : '直接模式匹配 / 表达式定义'
+                          }}」；社区解法 {{ activeSolution.variant }} 侧重「{{
+                            solutionComparison.solTraits.length > 0
+                              ? solutionComparison.solTraits.join('、')
+                              : '直接模式匹配 / 表达式定义'
+                          }}」。
+                        </span>
+                        <span v-else>
+                          社区解法 {{ activeSolution.variant }} 使用了「{{
+                            solutionComparison.solTraits.length > 0
+                              ? solutionComparison.solTraits.join('、')
+                              : '直接模式匹配 / 表达式定义'
+                          }}」。
+                        </span>
+                      </li>
+                      <li v-if="solutionComparison.cleanedNote">
+                        <strong>社区解法附注：</strong>
+                        <span class="h99-compare-note-text">{{ solutionComparison.cleanedNote }}</span>
+                      </li>
+                      <li v-if="solutionComparison.approachHint">
+                        <strong>题库思路要点：</strong>
+                        <span>{{ solutionComparison.approachHint }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                </template>
+
+                <!-- Default Single-Pane Community Solution View -->
+                <template v-else>
+                  <!-- Solution Note -->
+                  <p v-if="activeSolution.note" class="h99-sol-note">
+                    {{ cleanSolutionNote(activeSolution.note) }}
+                  </p>
+
+                  <!-- Solution Code Block -->
+                  <div class="h99-code-section">
+                    <div class="h99-code-header">
+                      <span class="h99-code-title">
+                        <Code2 :size="14" />
+                        解法 {{ activeSolution.variant }} · Haskell
+                      </span>
+                      <div class="h99-code-header-actions">
+                        <button
+                          type="button"
+                          class="h99-code-action"
+                          @click="
+                            copyText(
+                              `sol-${activeProblem.id}-${activeSolution.variant}`,
+                              activeSolution.code,
+                            )
+                          "
+                        >
+                          <Check
+                            v-if="copiedKey === `sol-${activeProblem.id}-${activeSolution.variant}`"
+                            :size="13"
+                          />
+                          <Copy v-else :size="13" />
+                          <span>{{
+                            copiedKey === `sol-${activeProblem.id}-${activeSolution.variant}`
+                              ? '已复制'
+                              : '复制代码'
+                          }}</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="h99-code-action h99-code-action--accent"
+                          @click="
+                            sendSolutionToGhci(
+                              activeProblem,
+                              activeSolution.code,
+                              activeSolution.variant,
+                            )
+                          "
+                        >
+                          <Play :size="13" />
+                          <span>送入 GHCi</span>
+                        </button>
+                      </div>
+                    </div>
+                    <pre class="h99-code-pre"><code>{{ activeSolution.code }}</code></pre>
+                  </div>
+                </template>
               </template>
             </div>
           </section>
@@ -4048,8 +4447,312 @@ const activeSolution = computed(() => {
 .h99-seg-btn:active,
 .h99-icon-btn:active:not(:disabled),
 .h99-status-btn:active,
-.h99-sol-tab:active {
+.h99-sol-tab:active,
+.h99-breakdown-item:active,
+.h99-compare-toggle:active {
   transform: translateY(1px) scale(0.985);
+}
+
+/* V5 Compact Editorial Progress Breakdown (Category & Difficulty) */
+.h99-breakdown-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-left: 0.25rem;
+  padding: 0.14rem 0.42rem;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.71rem;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.h99-breakdown-toggle:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.h99-breakdown-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.h99-breakdown-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.h99-breakdown-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.h99-breakdown-items {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.h99-breakdown-items--diff {
+  grid-template-columns: repeat(4, minmax(110px, 168px));
+}
+
+.h99-breakdown-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding: 0.36rem 0.52rem 0.3rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.h99-breakdown-item:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+.h99-breakdown-item.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.h99-bd-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.h99-bd-name {
+  font-size: 0.74rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.h99-breakdown-item.is-active .h99-bd-name {
+  font-weight: 600;
+}
+
+.h99-bd-ratio {
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.h99-breakdown-item.is-active .h99-bd-ratio {
+  color: var(--accent);
+}
+
+.h99-bd-track {
+  display: block;
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.h99-bd-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.24s var(--ease-out-quart);
+}
+
+.h99-breakdown-item.is-complete .h99-bd-fill {
+  background: var(--semantic-ok);
+}
+
+/* V5 Side-by-Side Solution Comparison */
+.h99-sol-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.h99-sol-toolbar .h99-sol-tabs {
+  margin-bottom: 0;
+}
+
+.h99-sol-single-tag {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.h99-compare-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.34rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.h99-compare-toggle:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.h99-compare-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.h99-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  align-items: stretch;
+}
+
+.h99-compare-pane {
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.h99-compare-pre {
+  flex: 1;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.h99-compare-badge {
+  padding: 0.05rem 0.36rem;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-muted);
+  font-size: 0.66rem;
+  font-weight: 500;
+}
+
+.h99-compare-lines {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.h99-compare-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 1.15rem 1rem;
+  background: var(--bg-canvas);
+  color: var(--ink-muted);
+  font-size: 0.82rem;
+  line-height: 1.65;
+}
+
+.h99-compare-empty p {
+  margin: 0;
+}
+
+.h99-compare-notes {
+  margin-top: 0.85rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.h99-compare-notes-head {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin-bottom: 0.48rem;
+}
+
+.h99-compare-cue-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+  font-size: 0.82rem;
+  line-height: 1.62;
+  color: var(--ink-secondary);
+}
+
+.h99-compare-cue-list strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.h99-compare-note-text {
+  white-space: pre-line;
+}
+
+/* V5 Keyboard Focus-Visible Accessibility */
+.h99-arena button:focus-visible,
+.h99-arena a:focus-visible,
+.h99-arena select:focus-visible,
+.h99-arena input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.h99-search-input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+@media (max-width: 1120px) {
+  .h99-breakdown-items {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 980px) {
+  .h99-compare-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .h99-breakdown-row {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+
+  .h99-breakdown-items,
+  .h99-breakdown-items--diff {
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  }
 }
 
 @keyframes h99-fade-in {
@@ -4073,11 +4776,14 @@ const activeSolution = computed(() => {
   }
 
   .h99-progress-fill,
+  .h99-bd-fill,
   .h99-cat-pill,
   .h99-seg-btn,
   .h99-hint-tier,
   .h99-sol-tab,
-  .h99-link-chip {
+  .h99-link-chip,
+  .h99-breakdown-item,
+  .h99-compare-toggle {
     transition: none;
   }
 
@@ -4086,7 +4792,9 @@ const activeSolution = computed(() => {
   .h99-seg-btn:active,
   .h99-icon-btn:active:not(:disabled),
   .h99-status-btn:active,
-  .h99-sol-tab:active {
+  .h99-sol-tab:active,
+  .h99-breakdown-item:active,
+  .h99-compare-toggle:active {
     transform: none;
   }
 }

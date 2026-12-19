@@ -113,6 +113,68 @@ const copiedSnippetId = ref<string | null>(null);
 const selectedAnswers = ref<Record<string, number>>(readStoredQuizAnswers());
 const checkedTakeaways = ref<Record<string, boolean>>(readStoredTakeaways());
 const revealedHints = ref<Record<string, boolean>>({});
+const openInlineChecks = ref<Record<string, boolean>>({});
+
+// Pedagogically aligned inline self-check checkpoints per chapter:
+// Maps section index (0-based) -> chapter.quizzes index (0-based), sharing `haskell-v4-quiz-answers`.
+const CHAPTER_INLINE_CHECKS: Record<number, ReadonlyArray<{ secIdx: number; quizIdx: number }>> = {
+  1: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 1, quizIdx: 1 },
+  ],
+  2: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 2, quizIdx: 1 },
+  ],
+  3: [
+    { secIdx: 1, quizIdx: 0 },
+    { secIdx: 2, quizIdx: 1 },
+  ],
+  4: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 3, quizIdx: 1 },
+  ],
+  5: [
+    { secIdx: 1, quizIdx: 0 },
+    { secIdx: 2, quizIdx: 1 },
+  ],
+  6: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 4, quizIdx: 1 },
+  ],
+  7: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 3, quizIdx: 2 },
+  ],
+  8: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 3, quizIdx: 2 },
+  ],
+  9: [
+    { secIdx: 1, quizIdx: 0 },
+    { secIdx: 3, quizIdx: 2 },
+  ],
+  10: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 3, quizIdx: 1 },
+  ],
+  11: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 2, quizIdx: 2 },
+  ],
+  12: [
+    { secIdx: 1, quizIdx: 2 },
+    { secIdx: 3, quizIdx: 1 },
+  ],
+  13: [
+    { secIdx: 0, quizIdx: 0 },
+    { secIdx: 2, quizIdx: 1 },
+  ],
+  14: [
+    { secIdx: 1, quizIdx: 0 },
+    { secIdx: 2, quizIdx: 1 },
+  ],
+};
 
 // Exercise accordions
 const openExHints = ref<Record<number, boolean>>({});
@@ -169,6 +231,7 @@ watch(
   () => props.chapter.id,
   () => {
     revealedHints.value = {};
+    openInlineChecks.value = {};
     openExHints.value = {};
     openExSolutions.value = {};
     copiedSnippetId.value = null;
@@ -238,7 +301,123 @@ const chapterQuizStats = computed(() => {
   return { total: quizzes.length, answered, correct };
 });
 
+interface InlineCheckBinding {
+  secIdx: number;
+  quizIdx: number;
+  quiz: NonNullable<Chapter['quizzes']>[number];
+}
+
+const inlineCheckBindings = computed<InlineCheckBinding[]>(() => {
+  const quizzes = props.chapter.quizzes ?? [];
+  const secCount = props.chapter.sections.length;
+  if (quizzes.length === 0 || secCount === 0) return [];
+
+  const configured = CHAPTER_INLINE_CHECKS[props.chapter.id];
+  const pairs =
+    configured ??
+    [
+      ...(secCount >= 2 && quizzes.length >= 1
+        ? [{ secIdx: Math.floor(secCount / 3), quizIdx: 0 }]
+        : []),
+      ...(secCount >= 4 && quizzes.length >= 2
+        ? [{ secIdx: Math.floor((secCount * 2) / 3), quizIdx: 1 }]
+        : []),
+    ];
+
+  const out: InlineCheckBinding[] = [];
+  for (const pair of pairs) {
+    const quiz = quizzes[pair.quizIdx];
+    if (quiz && pair.secIdx >= 0 && pair.secIdx < secCount) {
+      out.push({ secIdx: pair.secIdx, quizIdx: pair.quizIdx, quiz });
+    }
+  }
+  return out;
+});
+
+const inlineCheckBySection = computed<Record<number, InlineCheckBinding>>(() => {
+  const map: Record<number, InlineCheckBinding> = {};
+  for (const binding of inlineCheckBindings.value) {
+    map[binding.secIdx] = binding;
+  }
+  return map;
+});
+
+const inlineSectionByQuizId = computed<Record<string, number>>(() => {
+  const map: Record<string, number> = {};
+  for (const binding of inlineCheckBindings.value) {
+    map[binding.quiz.id] = binding.secIdx;
+  }
+  return map;
+});
+
+const toggleInlineCheck = (quizId: string) => {
+  openInlineChecks.value = {
+    ...openInlineChecks.value,
+    [quizId]: !openInlineChecks.value[quizId],
+  };
+  nextTick(() => emit('layout-change'));
+};
+
+const jumpToChapterQuiz = (quizId: string) => {
+  const target =
+    document.getElementById(`quiz-card-${quizId}`) ??
+    document.getElementById(`ch-${props.chapter.id}-quizzes`);
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+};
+
 const takeawayKey = (idx: number) => `${props.chapter.id}:${idx}`;
+
+const chapterTakeawayStats = computed(() => {
+  const total = props.chapter.takeaways?.length ?? 0;
+  let checked = 0;
+  for (let i = 0; i < total; i += 1) {
+    if (checkedTakeaways.value[takeawayKey(i)]) checked += 1;
+  }
+  return {
+    total,
+    checked,
+    allDone: total > 0 && checked === total,
+    percent: total > 0 ? Math.round((checked / total) * 100) : 0,
+  };
+});
+
+const hasInlineReduction = computed(() =>
+  props.chapter.sections.some((sec) => Boolean(sec.embedReduction)),
+);
+
+const chapterBridgeLinks = computed(() => {
+  const knowledge = chapterKnowledge.value;
+  if (!knowledge) return null;
+  const reductionIds = hasInlineReduction.value
+    ? knowledge.relatedReductionIds.slice(0, 1)
+    : knowledge.relatedReductionIds.slice(0, 2);
+  const typeclassIds = knowledge.relatedTypeclassIds.slice(0, 2);
+  const primaryH99 = knowledge.relatedH99[0] ?? null;
+  const hasAny = reductionIds.length > 0 || typeclassIds.length > 0 || Boolean(primaryH99);
+  if (!hasAny) return null;
+  return {
+    reductionIds,
+    typeclassIds,
+    primaryH99,
+    h99Total: knowledge.relatedH99.length,
+  };
+});
+
+const openResourcesAndScroll = () => {
+  if (!resourcesOpen.value) {
+    resourcesOpen.value = true;
+  }
+  nextTick(() => {
+    setupSectionObserver();
+    emit('layout-change');
+    const el = document.getElementById(`ch-${props.chapter.id}-resources`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+};
 
 const toggleTakeaway = (idx: number) => {
   const key = takeawayKey(idx);
@@ -665,22 +844,290 @@ onUnmounted(() => {
             </div>
           </aside>
         </div>
+
+        <!-- Optional Inline Reading Self-Check (Shared with Chapter-End Quiz State) -->
+        <div v-if="inlineCheckBySection[sIdx]" class="prose-col">
+          <aside
+            class="inline-check-card"
+            :class="{
+              'is-open': openInlineChecks[inlineCheckBySection[sIdx]!.quiz.id],
+              'is-correct':
+                selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
+                inlineCheckBySection[sIdx]!.quiz.correctIndex,
+              'is-wrong':
+                selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined &&
+                selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !==
+                  inlineCheckBySection[sIdx]!.quiz.correctIndex,
+            }"
+            :aria-label="`小节行内自检 Q${inlineCheckBySection[sIdx]!.quizIdx + 1}`"
+          >
+            <button
+              type="button"
+              class="inline-check-toggle"
+              :aria-expanded="Boolean(openInlineChecks[inlineCheckBySection[sIdx]!.quiz.id])"
+              @click="toggleInlineCheck(inlineCheckBySection[sIdx]!.quiz.id)"
+            >
+              <div class="inline-check-head">
+                <div class="inline-check-meta">
+                  <span class="inline-check-kicker mono-num">
+                    <CheckCircle2
+                      v-if="
+                        selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
+                        inlineCheckBySection[sIdx]!.quiz.correctIndex
+                      "
+                      :size="13"
+                      class="inline-check-status-ok"
+                    />
+                    <XCircle
+                      v-else-if="selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined"
+                      :size="13"
+                      class="inline-check-status-err"
+                    />
+                    <HelpCircle v-else :size="13" class="inline-check-status-idle" />
+                    <span>行内小自检 · Q{{ inlineCheckBySection[sIdx]!.quizIdx + 1 }}</span>
+                  </span>
+
+                  <span
+                    class="inline-check-badge"
+                    :class="{
+                      'is-ok':
+                        selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
+                        inlineCheckBySection[sIdx]!.quiz.correctIndex,
+                      'is-err':
+                        selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined &&
+                        selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !==
+                          inlineCheckBySection[sIdx]!.quiz.correctIndex,
+                    }"
+                  >
+                    {{
+                      selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
+                      inlineCheckBySection[sIdx]!.quiz.correctIndex
+                        ? '已答对 · 与章末自测同步'
+                        : selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined
+                          ? '已作答 · 与章末自测同步'
+                          : '先判断再揭晓'
+                    }}
+                  </span>
+                </div>
+
+                <span class="inline-check-cue">
+                  <span>{{
+                    openInlineChecks[inlineCheckBySection[sIdx]!.quiz.id]
+                      ? '收起'
+                      : selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined
+                        ? '查看解析'
+                        : '展开作答'
+                  }}</span>
+                  <ChevronDown
+                    :size="15"
+                    class="inline-check-chevron"
+                    :class="{ 'is-rotated': openInlineChecks[inlineCheckBySection[sIdx]!.quiz.id] }"
+                  />
+                </span>
+              </div>
+
+              <p class="inline-check-question">
+                <template
+                  v-for="(run, rIdx) in parseInlineCode(inlineCheckBySection[sIdx]!.quiz.question)"
+                  :key="rIdx"
+                >
+                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-else>{{ run.text }}</template>
+                </template>
+              </p>
+            </button>
+
+            <div
+              v-if="openInlineChecks[inlineCheckBySection[sIdx]!.quiz.id]"
+              class="inline-check-body"
+            >
+              <div
+                class="quiz-options inline-check-options"
+                role="radiogroup"
+                :aria-label="`行内自检 Q${inlineCheckBySection[sIdx]!.quizIdx + 1}`"
+              >
+                <button
+                  v-for="(opt, oIdx) in inlineCheckBySection[sIdx]!.quiz.options"
+                  :key="oIdx"
+                  type="button"
+                  role="radio"
+                  :aria-checked="selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] === oIdx"
+                  class="quiz-option inline-check-option"
+                  :class="{
+                    'is-selected': selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] === oIdx,
+                    'is-correct':
+                      selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined &&
+                      oIdx === inlineCheckBySection[sIdx]!.quiz.correctIndex,
+                    'is-wrong':
+                      selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] === oIdx &&
+                      oIdx !== inlineCheckBySection[sIdx]!.quiz.correctIndex,
+                  }"
+                  @click="selectQuizOption(inlineCheckBySection[sIdx]!.quiz.id, oIdx)"
+                >
+                  <span class="option-letter mono-num">{{ String.fromCharCode(65 + oIdx) }}</span>
+                  <span class="option-text">
+                    <template v-for="(run, rIdx) in parseInlineCode(opt)" :key="rIdx">
+                      <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                      <template v-else>{{ run.text }}</template>
+                    </template>
+                  </span>
+                  <CheckCircle2
+                    v-if="
+                      selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined &&
+                      oIdx === inlineCheckBySection[sIdx]!.quiz.correctIndex
+                    "
+                    :size="15"
+                    class="option-status-icon is-ok"
+                  />
+                  <XCircle
+                    v-else-if="
+                      selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] === oIdx &&
+                      oIdx !== inlineCheckBySection[sIdx]!.quiz.correctIndex
+                    "
+                    :size="15"
+                    class="option-status-icon is-err"
+                  />
+                </button>
+              </div>
+
+              <div class="quiz-toolbar inline-check-toolbar">
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  @click="toggleQuizHint(inlineCheckBySection[sIdx]!.quiz.id)"
+                >
+                  <HelpCircle :size="14" />
+                  <span>{{
+                    revealedHints[inlineCheckBySection[sIdx]!.quiz.id] ? '收起提示' : '查看提示'
+                  }}</span>
+                </button>
+
+                <button
+                  v-if="inlineCheckBySection[sIdx]!.quiz.codeCheck"
+                  type="button"
+                  class="btn-secondary"
+                  @click="
+                    emit(
+                      'load-ghci',
+                      inlineCheckBySection[sIdx]!.quiz.codeCheck!,
+                      `行内自检 Q${inlineCheckBySection[sIdx]!.quizIdx + 1} 验证`,
+                    )
+                  "
+                >
+                  <Terminal :size="13" />
+                  <span>在 GHCi 验证</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="btn-ghost inline-check-jump"
+                  @click="jumpToChapterQuiz(inlineCheckBySection[sIdx]!.quiz.id)"
+                >
+                  <span>定位至章末自测</span>
+                </button>
+              </div>
+
+              <p v-if="revealedHints[inlineCheckBySection[sIdx]!.quiz.id]" class="quiz-hint">
+                <strong>提示：</strong>
+                <template
+                  v-for="(run, rIdx) in parseInlineCode(inlineCheckBySection[sIdx]!.quiz.hint)"
+                  :key="rIdx"
+                >
+                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-else>{{ run.text }}</template>
+                </template>
+              </p>
+
+              <div
+                v-if="selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined"
+                class="quiz-explanation"
+                :class="
+                  selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
+                  inlineCheckBySection[sIdx]!.quiz.correctIndex
+                    ? 'quiz-explanation--ok'
+                    : 'quiz-explanation--wrong'
+                "
+              >
+                <p class="explanation-verdict">
+                  {{
+                    selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
+                    inlineCheckBySection[sIdx]!.quiz.correctIndex
+                      ? '回答正确。'
+                      : `正确答案是 ${String.fromCharCode(65 + inlineCheckBySection[sIdx]!.quiz.correctIndex)}。`
+                  }}
+                </p>
+                <p class="explanation-body">
+                  <template
+                    v-for="(run, rIdx) in parseInlineCode(
+                      inlineCheckBySection[sIdx]!.quiz.explanation,
+                    )"
+                    :key="rIdx"
+                  >
+                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <template v-else>{{ run.text }}</template>
+                  </template>
+                </p>
+              </div>
+            </div>
+          </aside>
+        </div>
       </section>
 
-      <!-- Chapter Closing: Takeaways Self-Check & Next Chapter Preview -->
+      <!-- Chapter Closing: Takeaways Self-Check, Practice Bridge & Next Chapter Preview -->
       <section
-        v-if="(chapter.takeaways && chapter.takeaways.length > 0) || chapter.nextChapterPreview"
+        v-if="
+          (chapter.takeaways && chapter.takeaways.length > 0) ||
+          chapterBridgeLinks ||
+          chapter.nextChapterPreview
+        "
         class="prose-col chapter-closing reveal-block"
         aria-label="本章收束与预告"
       >
-        <div v-if="chapter.takeaways && chapter.takeaways.length > 0" class="takeaways-plate">
+        <div
+          v-if="chapter.takeaways && chapter.takeaways.length > 0"
+          class="takeaways-plate"
+          :class="{ 'is-all-done': chapterTakeawayStats.allDone }"
+        >
           <div class="takeaways-head">
-            <span class="plate-label">
-              <BookmarkCheck :size="13" class="inline-label-icon" />
-              <span>本章要点回顾</span>
+            <div class="takeaways-head-left">
+              <span class="plate-label">
+                <BookmarkCheck :size="13" class="inline-label-icon" />
+                <span>本章要点回顾</span>
+              </span>
+              <p class="takeaways-hint">读完本章后，可逐条勾选确认理解：</p>
+            </div>
+
+            <span
+              class="takeaways-progress-badge mono-num"
+              :class="{
+                'is-done': chapterTakeawayStats.allDone,
+                'is-partial': chapterTakeawayStats.checked > 0 && !chapterTakeawayStats.allDone,
+              }"
+            >
+              <CheckCircle2 v-if="chapterTakeawayStats.allDone" :size="13" />
+              <span>{{
+                chapterTakeawayStats.allDone
+                  ? `本章要点已全部确认（${chapterTakeawayStats.checked}/${chapterTakeawayStats.total}）`
+                  : `已完成 ${chapterTakeawayStats.checked} / ${chapterTakeawayStats.total} 条自检`
+              }}</span>
             </span>
-            <p class="takeaways-hint">读完本章后，可逐条勾选自检：</p>
           </div>
+
+          <div
+            class="takeaways-progress-track"
+            role="progressbar"
+            :aria-valuenow="chapterTakeawayStats.checked"
+            aria-valuemin="0"
+            :aria-valuemax="chapterTakeawayStats.total"
+            aria-label="本章要点自检进度"
+          >
+            <div
+              class="takeaways-progress-fill"
+              :class="{ 'is-done': chapterTakeawayStats.allDone }"
+              :style="{ width: `${chapterTakeawayStats.percent}%` }"
+            />
+          </div>
+
           <ul class="takeaways-list">
             <li
               v-for="(item, tIdx) in chapter.takeaways"
@@ -708,9 +1155,91 @@ onUnmounted(() => {
           </ul>
         </div>
 
+        <!-- Concise Cross-Link Action Strip (Surfaces Interactive Labs & H-99 Directly) -->
+        <aside
+          v-if="chapterBridgeLinks"
+          class="practice-bridge-card"
+          :class="{ 'is-primary-lab-entry': !hasInlineReduction }"
+          aria-label="延伸实践入口"
+        >
+          <div class="bridge-head">
+            <div class="bridge-head-text">
+              <span class="plate-label">
+                <StepForward :size="13" class="inline-label-icon" />
+                <span>延伸实践入口</span>
+              </span>
+              <p class="bridge-note">
+                {{
+                  hasInlineReduction
+                    ? '可继续前往关联交互实验、类型类图谱或 H-99 题库巩固本章概念'
+                    : '本章正文未内嵌归约步进器，可从下方直接进入关联交互实验与 H-99 练习'
+                }}
+              </p>
+            </div>
+
+            <button
+              v-if="hasResourcesGroup"
+              type="button"
+              class="btn-ghost bridge-more-btn"
+              @click="openResourcesAndScroll"
+            >
+              <span>全部延伸资料（{{ resourceCounts.total }}）</span>
+              <ChevronDown :size="13" />
+            </button>
+          </div>
+
+          <div class="bridge-actions">
+            <button
+              v-for="rid in chapterBridgeLinks.reductionIds"
+              :key="`bridge-red-${rid}`"
+              type="button"
+              class="bridge-pill bridge-pill--reduction"
+              @click="emit('open-reduction', rid)"
+            >
+              <StepForward :size="13" class="bridge-pill-icon" />
+              <span class="bridge-pill-tag">归约步进</span>
+              <span class="bridge-pill-label">{{ REDUCTION_SCENARIO_META[rid].title }}</span>
+              <ArrowUpRight :size="12" class="bridge-pill-arrow" />
+            </button>
+
+            <button
+              v-for="tid in chapterBridgeLinks.typeclassIds"
+              :key="`bridge-tc-${tid}`"
+              type="button"
+              class="bridge-pill bridge-pill--typeclass"
+              @click="emit('open-typeclass', tid)"
+            >
+              <Network :size="13" class="bridge-pill-icon" />
+              <span class="bridge-pill-tag">类型类</span>
+              <span class="bridge-pill-label mono-num">{{ tid }}</span>
+              <ArrowUpRight :size="12" class="bridge-pill-arrow" />
+            </button>
+
+            <button
+              v-if="chapterBridgeLinks.primaryH99"
+              type="button"
+              class="bridge-pill bridge-pill--h99"
+              @click="emit('open-h99', chapterBridgeLinks.primaryH99.id)"
+            >
+              <Trophy :size="13" class="bridge-pill-icon" />
+              <span class="bridge-pill-tag mono-num">
+                H-99 {{ formatH99Badge(chapterBridgeLinks.primaryH99.id) }}
+              </span>
+              <span class="bridge-pill-label">{{ chapterBridgeLinks.primaryH99.title }}</span>
+              <ArrowUpRight :size="12" class="bridge-pill-arrow" />
+            </button>
+          </div>
+        </aside>
+
         <aside v-if="chapter.nextChapterPreview" class="next-preview-box" aria-label="下一章预告">
           <div class="next-preview-body">
-            <span class="plate-label">下一章预告</span>
+            <span class="plate-label">
+              {{
+                nextChapter
+                  ? `下一章预告 · ${nextChapter.partNumber} ${nextChapter.title}`
+                  : '后续学习路径'
+              }}
+            </span>
             <p class="next-preview-text">
               <template v-for="(run, rIdx) in parseInlineCode(chapter.nextChapterPreview)" :key="rIdx">
                 <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
@@ -725,6 +1254,15 @@ onUnmounted(() => {
             @click="emit('select-chapter', nextChapter.id)"
           >
             <span>进入{{ nextChapter.partNumber }}</span>
+            <ArrowRight :size="14" />
+          </button>
+          <button
+            v-else-if="chapterKnowledge && chapterKnowledge.relatedH99.length > 0"
+            type="button"
+            class="btn-secondary next-preview-cta"
+            @click="emit('open-h99', chapterKnowledge.relatedH99[0]!.id)"
+          >
+            <span>前往 H-99 题库</span>
             <ArrowRight :size="14" />
           </button>
         </aside>
@@ -804,17 +1342,31 @@ onUnmounted(() => {
           <div class="quiz-stack">
             <div
               v-for="(quiz, qIdx) in chapter.quizzes"
+              :id="`quiz-card-${quiz.id}`"
               :key="quiz.id"
               class="quiz-card"
             >
               <div class="quiz-question-row">
                 <span class="quiz-num mono-num">Q{{ qIdx + 1 }}</span>
-                <p class="quiz-question">
-                  <template v-for="(run, rIdx) in parseInlineCode(quiz.question)" :key="rIdx">
-                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
-                    <template v-else>{{ run.text }}</template>
-                  </template>
-                </p>
+                <div class="quiz-question-main">
+                  <span
+                    v-if="inlineSectionByQuizId[quiz.id] !== undefined"
+                    class="quiz-sync-badge mono-num"
+                    :class="{ 'is-answered': selectedAnswers[quiz.id] !== undefined }"
+                  >
+                    {{
+                      selectedAnswers[quiz.id] !== undefined
+                        ? `已在正文 §${chapter.id}.${inlineSectionByQuizId[quiz.id]! + 1} / 章末同步作答`
+                        : `与正文 §${chapter.id}.${inlineSectionByQuizId[quiz.id]! + 1} 行内自检同步`
+                    }}
+                  </span>
+                  <p class="quiz-question">
+                    <template v-for="(run, rIdx) in parseInlineCode(quiz.question)" :key="rIdx">
+                      <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                      <template v-else>{{ run.text }}</template>
+                    </template>
+                  </p>
+                </div>
               </div>
 
               <div class="quiz-options" role="radiogroup" :aria-label="`思考题 ${qIdx + 1}`">
@@ -875,7 +1427,11 @@ onUnmounted(() => {
               </div>
 
               <p v-if="revealedHints[quiz.id]" class="quiz-hint">
-                <strong>提示：</strong>{{ quiz.hint }}
+                <strong>提示：</strong>
+                <template v-for="(run, rIdx) in parseInlineCode(quiz.hint)" :key="rIdx">
+                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-else>{{ run.text }}</template>
+                </template>
               </p>
 
               <div
@@ -894,7 +1450,12 @@ onUnmounted(() => {
                       : `正确答案是 ${String.fromCharCode(65 + quiz.correctIndex)}。`
                   }}
                 </p>
-                <p class="explanation-body">{{ quiz.explanation }}</p>
+                <p class="explanation-body">
+                  <template v-for="(run, rIdx) in parseInlineCode(quiz.explanation)" :key="rIdx">
+                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <template v-else>{{ run.text }}</template>
+                  </template>
+                </p>
               </div>
             </div>
           </div>
@@ -959,7 +1520,11 @@ onUnmounted(() => {
               </div>
 
               <p v-if="openExHints[eIdx]" class="exercise-hint">
-                <strong>提示：</strong>{{ ex.hint }}
+                <strong>提示：</strong>
+                <template v-for="(run, rIdx) in parseInlineCode(ex.hint)" :key="rIdx">
+                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-else>{{ run.text }}</template>
+                </template>
               </p>
               <div v-if="openExSolutions[eIdx]" class="exercise-solution">
                 <span class="solution-label">参考解答</span>
@@ -1807,6 +2372,7 @@ onUnmounted(() => {
   padding: 1.05rem 1.2rem;
   font-size: 0.86rem;
   line-height: 1.66;
+  tab-size: 2;
   overflow-x: auto;
   color: var(--ink-code);
 }
@@ -1910,37 +2476,268 @@ onUnmounted(() => {
   overflow-x: auto;
 }
 
-/* Chapter Closing: Takeaways & Next Chapter Preview */
+/* Inline Reading Self-Check (Lightweight Collapsible Card, Shared Quiz State) */
+.inline-check-card {
+  margin-top: 1.65rem;
+  border-radius: var(--surface-card-radius);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-border);
+  background-color: var(--surface-card-bg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  transition:
+    border-color 0.16s var(--ease-out-quart),
+    background-color 0.16s var(--ease-out-quart);
+}
+
+.inline-check-card.is-open {
+  border-color: var(--border-strong);
+  border-left-color: var(--accent);
+}
+
+.inline-check-card.is-correct {
+  border-left-color: var(--semantic-ok);
+}
+
+.inline-check-card.is-wrong {
+  border-left-color: var(--semantic-error);
+}
+
+.inline-check-toggle {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.9rem 1.15rem;
+  border: none;
+  background-color: transparent;
+  color: var(--ink-primary);
+  text-align: left;
+  transition: background-color 0.14s var(--ease-out-quart);
+}
+
+.inline-check-toggle:hover {
+  background-color: var(--bg-elevated);
+}
+
+.inline-check-toggle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+
+.inline-check-head {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+}
+
+.inline-check-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.6rem;
+}
+
+.inline-check-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+}
+
+.inline-check-status-idle {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.inline-check-status-ok {
+  color: var(--semantic-ok);
+  flex-shrink: 0;
+}
+
+.inline-check-status-err {
+  color: var(--semantic-error);
+  flex-shrink: 0;
+}
+
+.inline-check-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.inline-check-badge.is-ok {
+  border-color: var(--semantic-ok);
+  background-color: var(--semantic-ok-soft);
+  color: var(--semantic-ok);
+}
+
+.inline-check-badge.is-err {
+  border-color: var(--semantic-error);
+  background-color: var(--semantic-error-soft);
+  color: var(--semantic-error);
+}
+
+.inline-check-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.inline-check-chevron {
+  transition: transform 0.16s var(--ease-out-quart);
+}
+
+.inline-check-chevron.is-rotated {
+  transform: rotate(180deg);
+}
+
+.inline-check-question {
+  font-size: 0.93rem;
+  font-weight: 600;
+  line-height: 1.65;
+  color: var(--ink-primary);
+}
+
+.inline-check-body {
+  padding: 0.85rem 1.15rem 1.05rem;
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+}
+
+.inline-check-option {
+  padding: 0.56rem 0.78rem;
+  font-size: 0.87rem;
+}
+
+.inline-check-toolbar {
+  margin-top: 0.75rem;
+}
+
+.inline-check-jump {
+  margin-left: auto;
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.inline-check-jump:hover {
+  color: var(--accent);
+}
+
+/* Chapter Closing: Takeaways, Practice Bridge & Next Chapter Preview */
 .chapter-closing {
   margin-top: var(--rhythm-section);
   padding-top: var(--rhythm-section);
   border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 1.15rem;
 }
 
 .takeaways-plate {
-  padding: 1.2rem 1.3rem;
+  padding: 1.2rem 1.35rem 1.15rem;
   border-radius: var(--surface-card-radius);
   border: 1px solid var(--surface-card-border);
   border-left: 3px solid var(--accent);
   background-color: var(--surface-card-bg);
   box-shadow: var(--shadow-card);
+  transition:
+    border-color 0.16s var(--ease-out-quart),
+    background-color 0.16s var(--ease-out-quart);
+}
+
+.takeaways-plate.is-all-done {
+  border-left-color: var(--semantic-ok);
 }
 
 .takeaways-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.35rem 0.75rem;
-  margin-bottom: 0.85rem;
+  gap: 0.5rem 0.9rem;
+  margin-bottom: 0.7rem;
+}
+
+.takeaways-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.65rem;
 }
 
 .takeaways-hint {
   font-size: 0.8rem;
   color: var(--ink-muted);
+}
+
+.takeaways-progress-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.56rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.35;
+  transition:
+    border-color 0.15s var(--ease-out-quart),
+    background-color 0.15s var(--ease-out-quart),
+    color 0.15s var(--ease-out-quart);
+}
+
+.takeaways-progress-badge.is-partial {
+  border-color: var(--accent-border);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.takeaways-progress-badge.is-done {
+  border-color: var(--semantic-ok);
+  background-color: var(--semantic-ok-soft);
+  color: var(--semantic-ok);
+}
+
+.takeaways-progress-track {
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background-color: var(--border-subtle);
+  overflow: hidden;
+  margin-bottom: 0.85rem;
+}
+
+.takeaways-progress-fill {
+  height: 100%;
+  background-color: var(--accent);
+  border-radius: 999px;
+  transition:
+    width 0.18s var(--ease-out-quart),
+    background-color 0.16s var(--ease-out-quart);
+}
+
+.takeaways-progress-fill.is-done {
+  background-color: var(--semantic-ok);
 }
 
 .takeaways-list {
@@ -1949,7 +2746,7 @@ onUnmounted(() => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.42rem;
 }
 
 .takeaway-btn {
@@ -1958,7 +2755,7 @@ onUnmounted(() => {
   grid-template-columns: 1.25rem minmax(0, 1fr);
   align-items: flex-start;
   gap: 0.62rem;
-  padding: 0.5rem 0.6rem;
+  padding: 0.5rem 0.62rem;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background-color: transparent;
@@ -1966,7 +2763,9 @@ onUnmounted(() => {
   font-size: 0.92rem;
   line-height: 1.66;
   text-align: left;
-  transition: background-color 0.14s var(--ease-out-quart), border-color 0.14s var(--ease-out-quart);
+  transition:
+    background-color 0.14s var(--ease-out-quart),
+    border-color 0.14s var(--ease-out-quart);
 }
 
 .takeaway-btn:hover {
@@ -1976,6 +2775,12 @@ onUnmounted(() => {
 .takeaway-btn.is-checked {
   background-color: var(--accent-soft);
   border-color: var(--accent-border);
+}
+
+.takeaways-plate.is-all-done .takeaway-btn.is-checked {
+  background-color: var(--semantic-ok-soft);
+  border-color: var(--semantic-ok);
+  border-color: color-mix(in srgb, var(--semantic-ok) 42%, transparent);
 }
 
 .takeaway-box {
@@ -1989,7 +2794,9 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   color: var(--accent-contrast);
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transition:
+    background-color 0.14s var(--ease-out-quart),
+    border-color 0.14s var(--ease-out-quart);
 }
 
 .takeaway-btn.is-checked .takeaway-box {
@@ -1997,9 +2804,122 @@ onUnmounted(() => {
   border-color: var(--accent);
 }
 
+.takeaways-plate.is-all-done .takeaway-btn.is-checked .takeaway-box {
+  background-color: var(--semantic-ok);
+  border-color: var(--semantic-ok);
+}
+
 .takeaway-text {
   min-width: 0;
   overflow-wrap: break-word;
+}
+
+/* Concise Cross-Link Action Strip */
+.practice-bridge-card {
+  padding: 1.05rem 1.3rem 1.15rem;
+  border-radius: var(--surface-card-radius);
+  border: 1px solid var(--surface-card-border);
+  background-color: var(--surface-card-bg);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.practice-bridge-card.is-primary-lab-entry {
+  border-left: 3px solid var(--accent-border);
+}
+
+.bridge-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.45rem 0.9rem;
+}
+
+.bridge-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+  min-width: 0;
+}
+
+.bridge-note {
+  font-size: 0.82rem;
+  line-height: 1.58;
+  color: var(--ink-muted);
+}
+
+.bridge-more-btn {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.76rem;
+  color: var(--accent);
+}
+
+.bridge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.bridge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.44rem 0.74rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  text-align: left;
+  transition:
+    border-color 0.14s var(--ease-out-quart),
+    background-color 0.14s var(--ease-out-quart),
+    color 0.14s var(--ease-out-quart);
+}
+
+.bridge-pill:hover {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.bridge-pill-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.bridge-pill-tag {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.bridge-pill-label {
+  font-weight: 600;
+  color: var(--ink-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 24ch;
+}
+
+.bridge-pill-arrow {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.bridge-pill:hover .bridge-pill-arrow,
+.bridge-pill:hover .bridge-pill-label {
+  color: var(--accent);
 }
 
 .next-preview-box {
@@ -2007,10 +2927,11 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.9rem 1.2rem;
-  padding: 1.05rem 1.25rem;
+  gap: 0.9rem 1.25rem;
+  padding: 1.05rem 1.3rem;
   border-radius: var(--surface-card-radius);
   border: 1px solid var(--surface-card-border);
+  border-left: 3px solid var(--border-strong);
   background-color: var(--surface-card-bg);
   box-shadow: var(--shadow-card);
 }
@@ -2122,6 +3043,11 @@ onUnmounted(() => {
 
 .resources-summary:hover {
   background-color: var(--bg-elevated);
+}
+
+.resources-summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: -2px;
 }
 
 .resources-summary-main {
@@ -2262,6 +3188,7 @@ onUnmounted(() => {
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
+  scroll-margin-top: calc(var(--header-height) + 24px);
 }
 
 .quiz-question-row {
@@ -2270,6 +3197,33 @@ onUnmounted(() => {
   gap: 0.5rem;
   align-items: baseline;
   margin-bottom: 0.9rem;
+}
+
+.quiz-question-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.quiz-sync-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.46rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--ink-muted);
+  font-size: 0.69rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.quiz-sync-badge.is-answered {
+  border-color: var(--accent-border);
+  background-color: var(--accent-soft);
+  color: var(--accent);
 }
 
 .quiz-num {
@@ -3059,12 +4013,22 @@ onUnmounted(() => {
   }
 
   .takeaways-plate,
+  .practice-bridge-card,
   .next-preview-box,
   .quiz-card,
   .exercise-item,
   .ext-card,
   .insight-card {
     padding: 0.95rem 1rem;
+  }
+
+  .inline-check-toggle,
+  .inline-check-body {
+    padding-inline: 0.95rem;
+  }
+
+  .inline-check-jump {
+    margin-left: 0;
   }
 }
 </style>

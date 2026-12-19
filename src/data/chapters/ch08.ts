@@ -6,19 +6,19 @@ export const ch08: Chapter = {
   partNumber: '第 08 章',
   lyahTitle: 'Making Our Own Types and Typeclasses',
   title: '构造自定义类型与类型类',
-  subtitle: '代数数据类型 (ADT)、Record、类型参数、递归二叉搜索树、自定义 Typeclass 与 Kind 系统',
+  subtitle: '用代数数据类型、Record 与 Either 让非法状态无法被构造，并掌握自定义 Typeclass 与 Kind',
   stage: 'abstractions',
   stageLabel: '第三阶段 · 类型抽象与代数结构',
   difficulty: '核心难点',
   readingMinutes: 28,
   summary:
-    '仅靠 Int、String 和元组描述复杂业务时，容易出现字段含义模糊、非法状态混入数据以及失败原因不明确的问题。学完本章后，你可以用代数数据类型（ADT）、Record 语法、参数化类型与 Either 在编译期约束合法状态，构建纯函数式二叉搜索树，并理解自定义 Typeclass、Functor 与 Kind 阶梯。',
+    '仅靠 Int、String 和元组描述复杂业务时，容易出现字段含义模糊、非法状态混入数据以及失败原因不明确的问题。学完本章后，你能用代数数据类型（ADT）、Record 语法、参数化类型与 Either 在编译期约束合法状态，构建纯函数式二叉搜索树，并理解自定义 Typeclass、Functor 与 Kind 阶梯。',
   epigraph: {
     quote: '在 Haskell 中，优秀架构的第一步不是写函数，而是设计让非法状态根本无法被表示出来的代数数据类型。',
     source: 'Learn You a Haskell for Great Good! · Ch.8',
   },
   learningGoals: [
-    '理解代数数据类型（ADT）的和类型（|）与积类型（多字段）本质，认识到值构造子本身就是柯里化函数',
+    '理解代数数据类型（ADT）的和类型（|）与积类型（多字段）组合方式，认识到值构造子本身就是柯里化函数',
     '掌握 Record Syntax 记录语法、自动生成的字段投影函数以及不可变记录更新语法',
     '理解类型参数（Maybe a、Vector a），牢记「不在 data 声明中附加类型类约束」的基本原则',
     '熟练使用 deriving 自动派生、type 别名与 Either 错误建模（储物柜案例），以及递归二叉搜索树 Tree a',
@@ -38,7 +38,7 @@ export const ch08: Chapter = {
       content: [
         '至此我们一直在使用标准库内置的 Int、Bool、列表与元组，而真正的领域建模始于 data 关键字。以最简单的 Bool 为例，它的定义十分直接：data Bool = False | True。等号左侧是类型构造子（Type Constructor），等号右侧由竖线 | 分隔的每一项称为值构造子（Value Constructor），表示该类型「要么是前者，要么是后者」——在类型代数中这称为和类型（Sum Type，对应枚举与带标签联合）。',
         '值构造子后面还可以携带若干字段，表示「同时包含字段 A 且包含字段 B」，这称为积类型（Product Type，对应结构体或元组）。把和类型与积类型结合起来，就是表达力很强的代数数据类型（ADT）。例如《Haskell 趣学指南》的经典图形建模：先定义二维坐标 data Point = Point Float Float，再定义 data Shape = Circle Point Float | Rectangle Point Point。为什么这样写更好？如果退而求其次用一个扁平结构体存 { kind :: String, radius :: Maybe Float, p1 :: Maybe Point, p2 :: Maybe Point }，调用方就可能拼出「kind 是圆却没有 radius」这类非法值，迫使每个函数到处写防御性判空；而用「和类型 + 积类型」组合后，一个 Circle 必然只带圆心与半径，一个 Rectangle 必然只带两个角点，非法状态在编译期就无法被构造出来。',
-        '初学者常忽略两个重要事实：第一，类型名与值构造子名必须以大写字母开头，且两者分属不同命名空间，因此 data Point = Point Float Float 中前后两个 Point 互不冲突；第二，值构造子并不是特殊语法，它们本质上就是普通的柯里化函数。查询 :t Circle 会看到 Point -> Float -> Shape，这意味着你可以像普通函数一样对它部分应用或传给 map，例如 map (Circle (Point 10 20)) [4,5,6,6] 就能一次性生成四个同心圆。',
+        '初学者常忽略两个重要事实：第一，类型名与值构造子名必须以大写字母开头，且两者分属不同命名空间，因此 data Point = Point Float Float 中前后两个 Point 互不冲突；第二，值构造子并不是特殊语法，它们就是普通的柯里化函数。查询 :t Circle 会看到 Point -> Float -> Shape，这意味着你可以像普通函数一样对它部分应用或传给 map，例如 map (Circle (Point 10 20)) [4,5,6,6] 就能一次性生成四个同心圆。',
         '在模块导出层面，ADT 还支持精细封装：module Shapes (Point(..), Shape(..), surface) where 中的 (..) 表示导出类型及其全部值构造子；如果改成只写 Shape 而不带 (..)，则只导出类型名而隐藏构造子，强制外部调用方只能通过你提供的智能构造器（如 baseCircle r）来创建合法图形，从编译期守住领域不变量。',
       ],
       imperativeContrast: {
@@ -114,7 +114,7 @@ surface (Rectangle (Point x1 y1) (Point x2 y2)) =
       code: {
         id: 'ch8-person-accessors',
         title: '模拟记录投影函数与不可变更新模式',
-        description: '展示记录类型背后投影函数与不可变更新的纯函数本质：新值共享未变字段，旧值丝毫不受影响。',
+        description: '展示记录类型背后投影函数与不可变更新的纯函数机制：新值共享未变字段，旧值丝毫不受影响。',
         code: `data Person = Person String String Int
 firstName (Person fn _ _) = fn
 age (Person _ _ a) = a

@@ -6,7 +6,7 @@ export const ch11: Chapter = {
   partNumber: '第 11 章',
   lyahTitle: 'Functors, Applicative Functors and Monoids',
   title: 'Functors、Applicative Functors 与 Monoids',
-  subtitle: '计算语境视角、Functor 二定律、Applicative (<*>)、newtype 与 Semigroup/Monoid/Foldable',
+  subtitle: '从计算语境理解 Functor 与 Applicative，用 newtype 切换实例，按 Semigroup → Monoid → Foldable 组织归约',
   stage: 'abstractions',
   stageLabel: '第三阶段 · 类型抽象与代数结构',
   difficulty: '核心难点',

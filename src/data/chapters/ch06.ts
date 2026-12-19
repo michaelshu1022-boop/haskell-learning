@@ -6,15 +6,15 @@ export const ch06: Chapter = {
   partNumber: '第 06 章',
   lyahTitle: 'Higher Order Functions',
   title: '高阶函数',
-  subtitle: '柯里化、部分应用、Lambda、Fold 归约与函数组合',
+  subtitle: '把重复的列表遍历提炼为柯里化、部分应用与 map / filter / fold，再用 ($) 与 (.) 串联函数管道',
   stage: 'functions-types',
   stageLabel: '第二阶段 · 类型与函数构造',
   difficulty: '核心难点',
   readingMinutes: 26,
   summary:
-    '刚从命令式循环转向函数式递归时，很容易陷入重复手写列表遍历模板，或误用惰性 foldl 引发内存泄漏。学完本章后，你可以熟练运用柯里化、map/filter/zipWith、Lambda 与 ($) / (.) 组合构建声明式数据管道，并能根据短路需求与内存模型在 foldr、foldl\' 与 scanl 之间做出正确选择。',
+    '刚从命令式循环转向函数式递归时，很容易陷入重复手写列表遍历模板，或误用惰性 foldl 引发内存泄漏。学完本章后，你能熟练运用柯里化、map/filter/zipWith、Lambda 与 ($) / (.) 组合构建声明式数据管道，并能根据短路需求与内存模型在 foldr、foldl\' 与 scanl 之间做出正确选择。',
   epigraph: {
-    quote: '在 Haskell 里，所有函数本质上都只接收一个参数；所谓多参数函数，实际上是一串逐层嵌套的柯里化函数。',
+    quote: '在 Haskell 里，所有函数严格来说都只接收一个参数；所谓多参数函数，实际上是一串逐层嵌套的柯里化函数。',
     source: 'Learn You a Haskell for Great Good! · Ch.6',
   },
   learningGoals: [
@@ -175,7 +175,7 @@ in (chain 13, length (filter isLong (map chain [1..100])))`,
       lead: '只用一次的小函数不必起名字；用一撇反斜杠 \\ 写下希腊字母 λ 的模样。',
       content: [
         '在上面的 Collatz 统计中，我们专门为 length xs > 15 取了个名字 isLong，但这个函数在整段程序里只出现了一次。遇到这种一次性回调逻辑时，Lambda（匿名函数）是最自然的选择。Haskell 用反斜杠 \\ 模拟 λ 符号，写作 \\xs -> length xs > 15，并且通常用圆括号括起来，以免它的作用域一路向右吞掉整行剩余表达式。',
-        'Lambda 不仅可以接收多个参数（如 \\a b -> (a * 30 + 3) / b），而且支持直接在参数位进行模式匹配。比如在 map (\\(a, b) -> a + b) [(1,2),(3,5),(6,3)] 中，Lambda 顺手把二元组拆成了 a 和 b。同时，Lambda 也是揭示柯里化本质的直观写照：addThree x y z = x + y + z 与 addThree = \\x -> \\y -> \\z -> x + y + z 在语义上完全一致。',
+        'Lambda 不仅可以接收多个参数（如 \\a b -> (a * 30 + 3) / b），而且支持直接在参数位进行模式匹配。比如在 map (\\(a, b) -> a + b) [(1,2),(3,5),(6,3)] 中，Lambda 顺手把二元组拆成了 a 和 b。同时，Lambda 也能直接看出柯里化的展开形式：addThree x y z = x + y + z 与 addThree = \\x -> \\y -> \\z -> x + y + z 在语义上完全一致。',
         '不过，使用 Lambda 时需要保持克制。很多初学者在刚学会 Lambda 后，会忍不住写出 map (\\x -> x + 3) [1,6,3,2] 这样多余的代码，其实部分应用 map (+3) [1,6,3,2] 既更简洁又更直接。另一个需要注意的限制是：Lambda 只允许写一个模式分支，如果模式匹配失败（例如对空列表匹配 \\(x:xs) -> x），没有第二条方程兜底，会直接触发运行期异常。',
       ],
       keyPoints: [
@@ -208,7 +208,7 @@ in (chain 13, length (filter isLong (map chain [1..100])))`,
       content: [
         '仔细审视第五章和本章的递归函数：sum、product、elem、reverse、map、filter，它们全都遵循同一种结构——空列表返回基准值 z，非空列表把当前元素与剩余部分的结果合并。Fold（折叠）正是把这种「归约递归」抽象出来的通用高阶抽象。在现代 GHC 9.x（base 4.18+）中，foldr 与 foldl 的签名已泛化到 Foldable t 约束，当 t 为列表 [] 时，它们分别特化为 foldr :: (a -> b -> b) -> b -> [a] -> b 与 foldl :: (b -> a -> b) -> b -> [a] -> b。',
         '初学者最容易踩坑的是二元折叠函数的参数顺序：在 foldl（左折叠）中，累加器在左侧 (\\acc x -> ...)，每次从列表头部取出一个元素向左吸收；而在 foldr（右折叠）中，列表元素在左侧、累加器在右侧 (\\x acc -> ...)。记法非常直观——看字母 l / r 在单词哪一端，累加器 acc 就靠在参数列表的那一端（foldl 的 acc 在 left，foldr 的 acc 在 right）。',
-        '更深一层看，foldr 拥有清晰的代数解释——结构同态（Catamorphism）。任何列表 [x1, x2, x3] 本质上都是由构造子 (:) 与空表 [] 搭成的右结合链表 x1 : (x2 : (x3 : []))。foldr f z 所做的事情，就是机械地把每一个 (:) 替换成函数 f，把末尾的 [] 替换成初始值 z，从而直接得到 f x1 (f x2 (f x3 z))。这一视角直接解释了为什么 foldr (:) [] xs 恒等于 xs，以及为什么 map f xs 可以直接写成 foldr (\\x acc -> f x : acc) [] xs（头部追加只需 O(1)，而若用 foldl 尾部拼接 (++) 则会退化为 O(n^2)）。',
+        '更深一层看，foldr 拥有清晰的代数解释——结构同态（Catamorphism）。任何列表 [x1, x2, x3] 都是由构造子 (:) 与空表 [] 搭成的右结合链表 x1 : (x2 : (x3 : []))。foldr f z 所做的事情，就是机械地把每一个 (:) 替换成函数 f，把末尾的 [] 替换成初始值 z，从而直接得到 f x1 (f x2 (f x3 z))。这一视角直接解释了为什么 foldr (:) [] xs 恒等于 xs，以及为什么 map f xs 可以直接写成 foldr (\\x acc -> f x : acc) [] xs（头部追加只需 O(1)，而若用 foldl 尾部拼接 (++) 则会退化为 O(n^2)）。',
         '更重要的是，foldr 具备处理无限列表的能力。只要二元函数 f 在某些情况下不需要求值它的第二个参数（例如逻辑与 (&&) 遇到 False，或构造子 (:) 先吐出列表头部），foldr 就能直接短路或惰性地逐个产出元素，永远不必走到无限列表的尽头。相比之下，foldl 必须先一路遍历到列表末尾构造出最外层表达式，因此永远无法在无限列表上停机。',
         '此外，标准库还提供了无需显式初始值的变体 foldl1 与 foldr1，它们默认把列表的首元素或末元素当作初始累加器（如 maximum\' = foldr1 max）。但它们属于偏函数（Partial Functions）：一旦传入空列表 [] 就会抛出运行期异常，因此只在能静态或逻辑上保证非空时使用。',
       ],

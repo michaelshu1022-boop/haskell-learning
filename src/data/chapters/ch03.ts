@@ -6,7 +6,7 @@ export const ch03: Chapter = {
   partNumber: '第 03 章',
   lyahTitle: 'Types and Typeclasses',
   title: '类型与类型类：读懂 Haskell 的“契约语言”',
-  subtitle: '分辨基础数值类型、参数多态类型变量，以及 Eq、Ord、Show、Read、Enum、Bounded 与 Num 类型类的约束传播规则',
+  subtitle: '分辨基础数值类型与参数多态类型变量，掌握 Eq、Ord、Show、Read、Enum、Bounded 与 Num 的约束传播',
   stage: 'functions-types',
   stageLabel: '第二阶段 · 类型与函数构造',
   difficulty: '基础',
@@ -44,7 +44,7 @@ export const ch03: Chapter = {
           },
           {
             expression: 'addThree :: Int -> (Int -> (Int -> Int))',
-            note: '由于箭头 (->) 右结合，本质上它每次接收一个 Int，返回等待剩余参数的新函数',
+            note: '由于箭头 (->) 右结合，它实际每次只接收一个 Int，返回等待剩余参数的新函数',
           },
           {
             expression: 'addThree 1 2 3  ==>  (((addThree 1) 2) 3)  ==>  6',
@@ -103,7 +103,7 @@ head :: [a] -> a`,
       code: {
         id: 'ch03-poly-types',
         title: '查询多态函数类型签名与跨类型复用',
-        description: '验证 fst 与 head 如何在不同具体类型上无缝工作，同时用 :t 查看 fst 的多态签名。',
+        description: '验证 fst 与 head 如何在不同具体类型上直接复用，同时用 :t 查看 fst 的多态签名。',
         code: "(fst (42, \"Haskell\"), fst (True, False), head [\"pure\", \"lazy\"], head [(1, 'a'), (2, 'b')])",
         displayCode: `( fst (42, "Haskell")
 , fst (True, False)

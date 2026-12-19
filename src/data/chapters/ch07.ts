@@ -6,13 +6,13 @@ export const ch07: Chapter = {
   partNumber: '第 07 章',
   lyahTitle: 'Modules',
   title: '模块与标准库生态',
-  subtitle: '模块导入、Data.List / Data.Char / Data.Map / Data.Set 选型与自定义模块封装',
+  subtitle: '用 qualified 导入隔离命名冲突，按查找与去重复杂度在列表、Data.Map 与 Data.Set 间选型并封装模块',
   stage: 'functions-types',
   stageLabel: '第二阶段 · 类型与函数构造',
   difficulty: '基础',
   readingMinutes: 22,
   summary:
-    '当代码规模增长后，直接全量导入标准库容易触发符号冲突，而盲目用列表处理查表与去重也会带来 O(n) 甚至 O(n^2) 性能瓶颈。学完本章后，你可以用 qualified 导入规范管理命名空间，按用途检索 Data.List 与 Data.Char，基于复杂度与语义标准切换到 Data.Map / Data.Set，并封装层次化的自定义模块。',
+    '当代码规模增长后，直接全量导入标准库容易触发符号冲突，而盲目用列表处理查表与去重也会带来 O(n) 甚至 O(n^2) 性能瓶颈。学完本章后，你能按需组合导入方式管理命名空间，快速检索 Data.List 与 Data.Char 工具函数，基于复杂度与语义切换到 Data.Map / Data.Set，并封装层次化的自定义模块。',
   epigraph: {
     quote: '模块化既在于隐藏内部实现细节，也在于为问题挑选契合其访问模式的标准库数据结构。',
     source: 'Learn You a Haskell for Great Good! · Ch.7',

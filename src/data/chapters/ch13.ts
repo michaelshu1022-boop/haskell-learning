@@ -6,7 +6,7 @@ export const ch13: Chapter = {
   partNumber: '第 13 章',
   lyahTitle: 'For a Few Monads More',
   title: '再来看看更多 Monad',
-  subtitle: 'Writer 与差分列表、Reader、State、Either 错误携带与 Control.Monad 组合子',
+  subtitle: '用 Writer、Reader、State 与 Either 封装日志、配置、状态与错误上下文，摆脱手工传参并复用单子组合子',
   stage: 'monads-structures',
   stageLabel: '第四阶段 · Monad 家族与不可变结构',
   difficulty: '核心难点',
@@ -71,7 +71,7 @@ gcd' a b
           'Writer 让“产出业务值”与“附带审计日志/累加指标”彼此正交：算法保持纯函数可测性，而日志合并规则完全由 Monoid 实例决定。',
       },
       derivation: {
-        title: '性能本质剖析：左结合列表 (++) O(n²) vs 差分列表 (.) O(n)',
+        title: '性能根因剖析：左结合列表 (++) O(n²) vs 差分列表 (.) O(n)',
         steps: [
           {
             expression: '普通列表左结合：((([1] ++ [2]) ++ [3]) ++ [4])',
@@ -105,7 +105,7 @@ gcd' a b
       code: {
         id: 'ch13-writer-gcd',
         title: '纯函数 Writer 模型实战：带完整推导日志的欧几里得 gcd\'',
-        description: '直接写出 Writer 的核心原语 (returnW / tellW / bindW) 揭示其底层 (a, [String]) 本质，并追踪 gcd\' 8 3 的每一步余数日志。',
+        description: '直接写出 Writer 的核心原语 (returnW / tellW / bindW) 拆解其底层 (a, [String]) 结构，并追踪 gcd\' 8 3 的每一步余数日志。',
         code: `let returnW x = (x, [])
     tellW msg = ((), [msg])
     bindW (a, log1) k = let (b, log2) = k a in (b, log1 ++ log2)
@@ -270,7 +270,7 @@ stackManip = do
       },
       keyPoints: [
         '按需选型口诀：只需记账/累加用 Writer，只需共享配置用 Reader，需要前后步读写联动状态才用 State',
-        'State s a 本质是 s -> (a, s)；runState 取 (结果, 终态)，evalState 只取结果 a，execState 只取终态 s',
+        'State s a 就是 s -> (a, s) 的包装；runState 取 (结果, 终态)，evalState 只取结果 a，execState 只取终态 s',
         '随机种子 StdGen 传递可写成 randomSt = state random，三连抛硬币变成 (,,) <$> randomSt <*> randomSt <*> randomSt',
       ],
       pitfall: {
@@ -545,7 +545,7 @@ in ( safeRPN "10 4 3 + 2 * -"
     },
     {
       title: 'State Monad 是纯函数封装，不是可变内存',
-      detail: 'State s a 仅仅是 s -> (a, s) 的语法糖，所有“状态更新”本质都是把新状态值作为参数传给下一步函数。',
+      detail: 'State s a 只是 s -> (a, s) 的包装，每次“状态更新”实际都是把新状态值作为参数传给下一步函数。',
     },
     {
       title: 'Either e a 的错误类型固定在左侧',
@@ -582,7 +582,7 @@ in ( safeRPN "10 4 3 + 2 * -"
     },
     {
       id: 'ch13-q2',
-      question: '在 State s a（本质为 s -> (a, s)）中，原语 get 的定义等价于下面哪一项？',
+      question: '在 State s a（即 s -> (a, s) 的包装）中，原语 get 的定义等价于下面哪一项？',
       options: [
         '\\s -> ((), s)',
         '\\s -> (s, ())',

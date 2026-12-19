@@ -6,7 +6,7 @@ export const ch14: Chapter = {
   partNumber: '第 14 章',
   lyahTitle: 'Zippers',
   title: 'Zippers 数据结构',
-  subtitle: '不可变树焦点与面包屑栈、List Zipper、文件系统导航与 Maybe 越界防护',
+  subtitle: '用焦点与面包屑栈在不可变树、列表和文件系统中 O(1) 游走与编辑，并用 Maybe 防止越界',
   stage: 'monads-structures',
   stageLabel: '第四阶段 · Monad 家族与不可变结构',
   difficulty: '核心难点',

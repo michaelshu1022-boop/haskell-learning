@@ -260,7 +260,7 @@ export const CURRYING_PRESETS: CurryingPreset[] = [
     returnType: tList(tVar('b')),
     paramLabels: ['映射函数 f', '输入列表 xs'],
     explanation:
-      'Haskell 中所有多参数函数本质上都是单参数函数。map 接收一个 (a -> b) 后，先剥离最左侧箭头，返回特化后的新函数 [a] -> [b]。',
+      'Haskell 中所有多参数函数都是单参数函数的嵌套。map 接收一个 (a -> b) 后，先剥离最左侧箭头，返回特化后的新函数 [a] -> [b]。',
     slotOptions: [
       [
         {
@@ -991,7 +991,7 @@ export function stepFilterSingleThunk(state: LazyFilterState): LazyFilterState {
   ];
   const outputStream = isEven ? [...state.outputStream, n] : [...state.outputStream];
   const lastStepNote = isEven
-    ? `强制 [${n}..] 头部 -> 得到 WHNF ${n}；检查 even ${n} == True -> 立即产出 ${n} : <thunk: filter even [${n + 1}..]> 并暂停！`
+    ? `强制 [${n}..] 头部 -> 得到 WHNF ${n}；检查 even ${n} == True -> 立即产出 ${n} : <thunk: filter even [${n + 1}..]> 并暂停。`
     : `强制 [${n}..] 头部 -> 得到 WHNF ${n}；检查 even ${n} == False -> 丢弃 ${n}，尾部 [${n + 1}..] 保持 Thunk 等待下一次需求。`;
 
   return {
@@ -1054,7 +1054,7 @@ export function demandNextFib(state: LazyFibState): LazyFibState {
   return {
     cells: [...state.cells, nextCell],
     lastComputedIndex: idx,
-    lastStepNote: `需求 fibs !! ${idx} -> 直接复用已记忆化 (Memoized) 的 WHNF 节点 fibs!!${idx - 2}=${prev2.value} 与 fibs!!${idx - 1}=${prev1.value}，仅耗时 O(1) 得出 ${val}，剩余尾部继续保持 Thunk！`,
+    lastStepNote: `需求 fibs !! ${idx} -> 直接复用已记忆化 (Memoized) 的 WHNF 节点 fibs!!${idx - 2}=${prev2.value} 与 fibs!!${idx - 1}=${prev1.value}，仅耗时 O(1) 得出 ${val}，剩余尾部继续保持 Thunk。`,
   };
 }
 
@@ -1107,7 +1107,7 @@ export function demandNextPrime(state: LazyPrimesState): LazyPrimesState {
         primes: nextPrimes,
         tested,
         thunksForced: forced,
-        lastStepNote: `${filterDesc}强制 WHNF 得到新素数 ${candidate}，并向惰性管道追加筛网 (x \`mod\` ${candidate} /= 0)；[${candidate + 1}..] 保持未求值 Thunk！`,
+        lastStepNote: `${filterDesc}强制 WHNF 得到新素数 ${candidate}，并向惰性管道追加筛网 (x \`mod\` ${candidate} /= 0)；[${candidate + 1}..] 保持未求值 Thunk。`,
       };
     }
   }
@@ -1157,7 +1157,7 @@ export const NON_STRICT_SCENARIOS: NonStrictScenario[] = [
           { label: '1^2', state: 'thunk' },
           { label: 'map (^2) [2..]', state: 'thunk' },
         ],
-        explanation: 'head 模式匹配 (x:_) 只需强制一层 cons (:)，迫使 [1..] 只产出 1，尾部 [2..] 完全不展开！',
+        explanation: 'head 模式匹配 (x:_) 只需强制一层 cons (:)，迫使 [1..] 只产出 1，尾部 [2..] 完全不展开。',
       },
       {
         step: 2,
@@ -1177,7 +1177,7 @@ export const NON_STRICT_SCENARIOS: NonStrictScenario[] = [
           { label: '1', state: 'whnf' },
           { label: 'map (^2) [2..]', state: 'discarded' },
         ],
-        explanation: 'GHCi 输出结果时强制 1^2 -> 1。整个过程仅进行了 1 次平方运算！',
+        explanation: 'GHCi 输出结果时强制 1^2 -> 1。整个过程仅进行了 1 次平方运算。',
       },
     ],
   },
@@ -1217,7 +1217,7 @@ export const NON_STRICT_SCENARIOS: NonStrictScenario[] = [
           { label: '42', state: 'whnf' },
           { label: '1 `div` 0 (从未求值)', state: 'bottom-skipped' },
         ],
-        explanation: '只强制第一参数得到 42。这就是“非严格语义 (Non-strict semantics)”的威力！',
+        explanation: '只强制第一参数得到 42，体现了非严格语义 (Non-strict semantics) 的按需特性。',
       },
     ],
   },
@@ -1251,7 +1251,7 @@ export const NON_STRICT_SCENARIOS: NonStrictScenario[] = [
           { label: '10', state: 'whnf' },
           { label: '10 `div` 0 (⊥ 已跳过)', state: 'bottom-skipped' },
         ],
-        explanation: '当 take 的计数器归零时立即返回 []，隐藏在第 4 位的除零炸弹安然跳过！',
+        explanation: '当 take 的计数器归零时立即返回 []，隐藏在第 4 位的除零表达式不会被求值。',
       },
     ],
   },
@@ -1500,7 +1500,7 @@ export function treeGoUp(state: TreeZipperState): TreeZipperState {
     focus: rebuilt,
     breadcrumbs: rest,
     moveHistory: [...state.moveHistory, 'goUp'],
-    lastAction: `goUp：弹出栈顶 ${top.side === 'left' ? 'LeftCrumb' : 'RightCrumb'} ${formatHaskellChar(top.value)}，以 O(1) 缝合回父节点（未改动的兄弟子树直接指针复用！）。`,
+    lastAction: `goUp：弹出栈顶 ${top.side === 'left' ? 'LeftCrumb' : 'RightCrumb'} ${formatHaskellChar(top.value)}，以 O(1) 缝合回父节点（未改动的兄弟子树直接指针复用）。`,
     lastError: null,
     copiedNodesCount: copied,
     sharedNodesCount: countNodes(full) - copied,
@@ -1528,7 +1528,7 @@ export function treeModifyFocus(state: TreeZipperState, newVal: string): TreeZip
     focus: nextFocus,
     breadcrumbs: state.breadcrumbs,
     moveHistory: [...state.moveHistory, `modify (const ${charLit})`],
-    lastAction: `modify：纯函数 O(1) 替换焦点值 ${formatHaskellChar(oldVal)} -> ${charLit}！原有左右子树与 Breadcrumbs 中所有兄弟子树 100% 结构共享，无需拷贝整棵树。`,
+    lastAction: `modify：纯函数 O(1) 替换焦点值 ${formatHaskellChar(oldVal)} -> ${charLit}。原有左右子树与 Breadcrumbs 中所有兄弟子树 100% 结构共享，无需拷贝整棵树。`,
     lastError: null,
     copiedNodesCount: copied,
     sharedNodesCount: countNodes(full) - copied,
@@ -1550,7 +1550,7 @@ export function treeTopMost(state: TreeZipperState): TreeZipperState {
   return {
     ...curr,
     moveHistory: [...state.moveHistory, 'topMost'],
-    lastAction: `topMost：沿 Breadcrumbs 逐层回溯至根节点，仅重塑了路径上的 ${curr.copiedNodesCount} 个节点，其余 ${curr.sharedNodesCount} 个节点完全结构共享！`,
+    lastAction: `topMost：沿 Breadcrumbs 逐层回溯至根节点，仅重塑了路径上的 ${curr.copiedNodesCount} 个节点，其余 ${curr.sharedNodesCount} 个节点完全结构共享。`,
     lastError: null,
   };
 }
@@ -1750,7 +1750,7 @@ export function listGoForward(state: ListZipperState): ListZipperState {
     focus: xs,
     breadcrumbs: [x, ...state.breadcrumbs],
     moveHistory: [...state.moveHistory, 'goForward'],
-    lastAction: `goForward：从焦点表头 O(1) 取出 ${x}，通过 (:) 压入 Breadcrumbs 栈顶（逆序存放保证 O(1)！）。`,
+    lastAction: `goForward：从焦点表头 O(1) 取出 ${x}，通过 (:) 压入 Breadcrumbs 栈顶（逆序存放保证 O(1)）。`,
     lastError: null,
   };
 }

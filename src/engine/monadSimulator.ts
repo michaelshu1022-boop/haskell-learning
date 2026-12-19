@@ -564,7 +564,7 @@ export const MONAD_PRESETS: MonadPreset[] = [
   {
     id: 'list_branch',
     label: '[1, 2, 3] >>= (\\x -> [x, -x])',
-    shortDesc: 'fmap 得到 [[1,-1],[2,-2],[3,-3]]，join(concat) 拍平！',
+    shortDesc: 'fmap 得到 [[1,-1],[2,-2],[3,-3]]，join(concat) 拍平。',
     typeCon: '[]',
     inputDisplay: '[1, 2, 3]',
     kleisliName: 'pm',
@@ -677,11 +677,11 @@ export function simulateMonadPipeline(presetId: MonadPresetId): PipelineSimulati
     {
       index: 2,
       id: 'apply',
-      label: '3. 若只用 fmap 会产生双层嵌套 m (m b)！',
+      label: '3. 若只用 fmap 会产生双层嵌套 m (m b)',
       subtitle: upstreamEmpty ? 'No nested shell created' : `fmap yields ${mMA}`,
       caption: upstreamEmpty
         ? `空上下文保持为 ${preset.shortTag}。`
-        : `关键痛点：如果只用 fmap，外层容器未剥离而箭头又包了一层，得到双层嵌套 ${nestedDisplay} :: ${mMA}！`,
+        : `关键痛点：如果只用 fmap，外层容器未剥离而箭头又包了一层，得到双层嵌套 ${nestedDisplay} :: ${mMA}。`,
       contextShell: `${preset.typeCon} (${preset.typeCon})`,
       innerValues: upstreamEmpty ? [preset.shortTag!] : perElement.map((r) => r.rawDisplay),
       fnLabel: `fmap ${preset.kleisliName}`,
@@ -697,7 +697,7 @@ export function simulateMonadPipeline(presetId: MonadPresetId): PipelineSimulati
       subtitle: 'join :: Monad m => m (m b) -> m b',
       caption: upstreamEmpty
         ? `结果保持 ${finalResult}。`
-        : `(m >>= f) 等价于 join (fmap f m)：剥掉冗余外层（对 List 即 concat），将 ${nestedDisplay} 拍平为 ${finalResult} :: ${mA}！`,
+        : `(m >>= f) 等价于 join (fmap f m)：剥掉冗余外层（对 List 即 concat），将 ${nestedDisplay} 拍平为 ${finalResult} :: ${mA}。`,
       contextShell: preset.typeCon,
       innerValues: finalInner,
       fnLabel: 'join',
@@ -725,7 +725,7 @@ export function simulateMonadPipeline(presetId: MonadPresetId): PipelineSimulati
     ghciLabel: `Monad: ${preset.label}`,
     stages,
     summaryNote:
-      'Monad 的核心超能力是“后续上下文结构可以依赖前一步的值”：本质上 (>>=) = \\m f -> join (fmap f m)，用 join 消除双层嵌套 m (m b)。',
+      'Monad 的关键能力是“后续上下文结构可以依赖前一步的值”：定义上 (>>=) = \\m f -> join (fmap f m)，用 join 消除双层嵌套 m (m b)。',
   };
 }
 
@@ -832,7 +832,7 @@ export function simulateTightrope(actions: TightropeAction[]): TightropeTrace {
         justFell: false,
         shortCircuited: true,
         resultDisplay: 'Nothing',
-        explanation: `上游已是 Nothing：根据 Nothing >>= _ = Nothing，跳过 ${fnStr} 直接短路！`,
+        explanation: `上游已是 Nothing：根据 Nothing >>= _ = Nothing，跳过 ${fnStr} 直接短路。`,
       });
       return;
     }
@@ -852,7 +852,7 @@ export function simulateTightrope(actions: TightropeAction[]): TightropeTrace {
         justFell: true,
         shortCircuited: false,
         resultDisplay: 'Nothing',
-        explanation: '踩到香蕉皮（banana _ = Nothing）：无论当前是否平衡，立刻滑落钢索返回 Nothing！',
+        explanation: '踩到香蕉皮（banana _ = Nothing）：无论当前是否平衡，立刻滑落钢索返回 Nothing。',
       });
       return;
     }
@@ -879,7 +879,7 @@ export function simulateTightrope(actions: TightropeAction[]): TightropeTrace {
         justFell: true,
         shortCircuited: false,
         resultDisplay: 'Nothing',
-        explanation: `左右鸟数差 |${left} - ${right}| = ${diff} >= 4，超过安全阈值，Pierre 失衡坠落，返回 Nothing！`,
+        explanation: `左右鸟数差 |${left} - ${right}| = ${diff} >= 4，超过安全阈值，Pierre 失衡坠落，返回 Nothing。`,
       });
     } else {
       const tiltDeg = (right - left) * 7.5;
@@ -1167,7 +1167,7 @@ export function simulateKnightQuest(
         : `${raw3.length} 条分支 · 无法到达 ${formatPos(target)}`,
       status: canReachIn3 ? 'ok' : 'warn',
       explanation: canReachIn3
-        ? `第 3 步汇总 ${raw3.length} 个终点，${formatPos(target)} 位于结果列表中（共 ${winningPaths.length} 条三步路线）！`
+        ? `第 3 步汇总 ${raw3.length} 个终点，${formatPos(target)} 位于结果列表中（共 ${winningPaths.length} 条三步路线）。`
         : `第 3 步汇总 ${raw3.length} 个终点，但目标 ${formatPos(target)} 不在 3 步可达集合内。`,
     },
   ];
@@ -1750,7 +1750,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
       title: '结合律 (Associativity)',
       eq: '(m >>= f) >>= g  ===  m >>= (\\x -> f x >>= g)',
       intuition:
-        '嵌套的 do 块可以任意重新加括号或拆分子函数，只要执行顺序不变，计算结果必须完全等价！',
+        '嵌套的 do 块可以任意重新加括号或拆分子函数，只要执行顺序不变，计算结果必须完全等价。',
     },
   };
 
@@ -1797,7 +1797,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         brokenMode,
         brokenDefinition: brokenMode ? 'badReturn x = Just (x + 1)' : undefined,
         brokenReason: brokenMode
-          ? '破坏点：错误的 return 偷偷给值加了 1，导致 return x >>= f 不再等于 f x！'
+          ? '破坏点：错误的 return 偷偷给值加了 1，导致 return x >>= f 不再等于 f x。'
           : undefined,
         lhsExpr: `return ${xArg} >>= f`,
         rhsExpr: `f ${xArg}`,
@@ -1839,8 +1839,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         rhsFinal: fmtMaybe(rhsRes),
         holds,
         verdictSummary: holds
-          ? `左右两侧均化简为 ${fmtMaybe(lhsRes)}，左单位元定律严格成立！`
-          : `左侧为 ${fmtMaybe(lhsRes)}，右侧为 ${fmtMaybe(rhsRes)} —— 反例破坏了左单位元！`,
+          ? `左右两侧均化简为 ${fmtMaybe(lhsRes)}，左单位元定律严格成立。`
+          : `左侧为 ${fmtMaybe(lhsRes)}，右侧为 ${fmtMaybe(rhsRes)} —— 反例破坏了左单位元。`,
         ghciCode: `let { f = ${fMeta.code} } in (return (${xValue} :: Int) >>= f) == f ${xArg}`,
       };
     }
@@ -1865,7 +1865,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
           ? 'badBind Nothing _ = Just 0; badBind (Just x) k = k (x + 1)'
           : undefined,
         brokenReason: brokenMode
-          ? '破坏点：错误的 bind 篡改了内部值且把 Nothing 变成了 Just 0，导致 m >>= return 改变了原值 m！'
+          ? '破坏点：错误的 bind 篡改了内部值且把 Nothing 变成了 Just 0，导致 m >>= return 改变了原值 m。'
           : undefined,
         lhsExpr: `${fmtMaybe(m)} >>= return`,
         rhsExpr: fmtMaybe(m),
@@ -1914,8 +1914,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         rhsFinal: fmtMaybe(rhsRes),
         holds,
         verdictSummary: holds
-          ? `左右两侧均为 ${fmtMaybe(lhsRes)}，右单位元定律严格成立！`
-          : `左侧为 ${fmtMaybe(lhsRes)}，而原值 m 为 ${fmtMaybe(rhsRes)} —— 右单位元被破坏！`,
+          ? `左右两侧均为 ${fmtMaybe(lhsRes)}，右单位元定律严格成立。`
+          : `左侧为 ${fmtMaybe(lhsRes)}，而原值 m 为 ${fmtMaybe(rhsRes)} —— 右单位元被破坏。`,
         ghciCode: `((${fmtMaybe(m)} :: Maybe Int) >>= return) == (${fmtMaybe(m)} :: Maybe Int)`,
       };
     }
@@ -1998,8 +1998,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
       rhsFinal: fmtMaybe(rhsRes),
       holds,
       verdictSummary: holds
-        ? `无论括号左结合还是右结合，结果均为 ${fmtMaybe(lhsRes)}，结合律成立！`
-        : `左结合得到 ${fmtMaybe(lhsRes)}，右结合得到 ${fmtMaybe(rhsRes)} —— 结合律被破坏，do 块重构将改变程序含义！`,
+        ? `无论括号左结合还是右结合，结果均为 ${fmtMaybe(lhsRes)}，结合律成立。`
+        : `左结合得到 ${fmtMaybe(lhsRes)}，右结合得到 ${fmtMaybe(rhsRes)} —— 结合律被破坏，do 块重构将改变程序含义。`,
       ghciCode: `let { f = ${fMeta.code}; g = ${gMeta.code}; m = ${fmtMaybe(m)} :: Maybe Int } in ((m >>= f) >>= g) == (m >>= (\\x -> f x >>= g))`,
     };
   }
@@ -2030,7 +2030,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         brokenMode,
         brokenDefinition: brokenMode ? 'badReturn x = [x, x]' : undefined,
         brokenReason: brokenMode
-          ? '破坏点：错误的 return 复制了元素 [x, x]，导致 return x >>= f 把结果多拼接了一遍！'
+          ? '破坏点：错误的 return 复制了元素 [x, x]，导致 return x >>= f 把结果多拼接了一遍。'
           : undefined,
         lhsExpr: `return ${xArg} >>= f`,
         rhsExpr: `f ${xArg}`,
@@ -2067,8 +2067,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         rhsFinal: fmtList(rhsRes),
         holds,
         verdictSummary: holds
-          ? `两侧结果均为 ${fmtList(lhsRes)}，List Monad 左单位元成立！`
-          : `左侧为 ${fmtList(lhsRes)}，右侧为 ${fmtList(rhsRes)} —— 重复元素破坏了左单位元！`,
+          ? `两侧结果均为 ${fmtList(lhsRes)}，List Monad 左单位元成立。`
+          : `左侧为 ${fmtList(lhsRes)}，右侧为 ${fmtList(rhsRes)} —— 重复元素破坏了左单位元。`,
         ghciCode: `let { f = ${fMeta.code} } in (return (${xValue} :: Int) >>= f) == f ${xArg}`,
       };
     }
@@ -2090,7 +2090,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         brokenMode,
         brokenDefinition: brokenMode ? 'badBind xs k = reverse (concatMap k xs) ++ [0]' : undefined,
         brokenReason: brokenMode
-          ? '破坏点：错误的 bind 翻转了顺序并追加了 0，导致 m >>= return 不再等于原列表 m！'
+          ? '破坏点：错误的 bind 翻转了顺序并追加了 0，导致 m >>= return 不再等于原列表 m。'
           : undefined,
         lhsExpr: `${fmtList(m)} >>= return`,
         rhsExpr: fmtList(m),
@@ -2122,8 +2122,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         rhsFinal: fmtList(rhsRes),
         holds,
         verdictSummary: holds
-          ? `两侧均为 ${fmtList(lhsRes)}，右单位元成立！`
-          : `左侧为 ${fmtList(lhsRes)}，右侧为 ${fmtList(rhsRes)} —— 右单位元失败！`,
+          ? `两侧均为 ${fmtList(lhsRes)}，右单位元成立。`
+          : `左侧为 ${fmtList(lhsRes)}，右侧为 ${fmtList(rhsRes)} —— 右单位元失败。`,
         ghciCode: `((${fmtList(m)} :: [Int]) >>= return) == ${fmtList(m)}`,
       };
     }
@@ -2158,7 +2158,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
           : 'badBind xs k = concatMap k (reverse xs)'
         : undefined,
       brokenReason: brokenMode
-        ? '破坏点：在展开前先 reverse 列表，左结合先整体翻转再展开，右结合按子块局部翻转，导致最终元素顺序不一致！'
+        ? '破坏点：在展开前先 reverse 列表，左结合先整体翻转再展开，右结合按子块局部翻转，导致最终元素顺序不一致。'
         : undefined,
       lhsExpr: `(${fmtList(m)} >>= f) >>= g`,
       rhsExpr: `${fmtList(m)} >>= (\\x -> f x >>= g)`,
@@ -2207,8 +2207,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
       rhsFinal: fmtList(rhsRes),
       holds,
       verdictSummary: holds
-        ? `两侧拼接结果完全一致：${fmtList(lhsRes)}，结合律成立！`
-        : `左结合得到 ${fmtList(lhsRes)}，右结合得到 ${fmtList(rhsRes)} —— 顺序分歧证明结合律被破坏！`,
+        ? `两侧拼接结果完全一致：${fmtList(lhsRes)}，结合律成立。`
+        : `左结合得到 ${fmtList(lhsRes)}，右结合得到 ${fmtList(rhsRes)} —— 顺序分歧证明结合律被破坏。`,
       ghciCode: `let { f = ${fMeta.code}; g = ${gMeta.code}; m = ${fmtList(m)} :: [Int] } in ((m >>= f) >>= g) == (m >>= (\\x -> f x >>= g))`,
     };
   }
@@ -2251,7 +2251,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
       brokenMode,
       brokenDefinition: brokenMode ? 'badReturn x = Right (x + 1)' : undefined,
       brokenReason: brokenMode
-        ? '破坏点：错误的 return 偷偷偏移了值，破坏了 return x >>= f === f x！'
+        ? '破坏点：错误的 return 偷偷偏移了值，破坏了 return x >>= f === f x。'
         : undefined,
       lhsExpr: `return ${xArg} >>= f`,
       rhsExpr: `f ${xArg}`,
@@ -2283,8 +2283,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
       rhsFinal: fmtEither(rhsRes),
       holds,
       verdictSummary: holds
-        ? `两侧均求值为 ${fmtEither(lhsRes)}，左单位元成立！`
-        : `左侧为 ${fmtEither(lhsRes)}，右侧为 ${fmtEither(rhsRes)} —— 左单位元失败！`,
+        ? `两侧均求值为 ${fmtEither(lhsRes)}，左单位元成立。`
+        : `左侧为 ${fmtEither(lhsRes)}，右侧为 ${fmtEither(rhsRes)} —— 左单位元失败。`,
       ghciCode: `let { f = (${fMeta.code}) :: Int -> Either String Int } in (return ${xArg} >>= f) == f ${xArg}`,
     };
   }
@@ -2309,7 +2309,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
         ? 'badBind (Left e) _ = Left ("!" ++ e); badBind (Right x) k = k (x + 1)'
         : undefined,
       brokenReason: brokenMode
-        ? '破坏点：badBind 修改了错误前缀与内部数值，导致 m >>= return 改变了原有上下文！'
+        ? '破坏点：badBind 修改了错误前缀与内部数值，导致 m >>= return 改变了原有上下文。'
         : undefined,
       lhsExpr: `${fmtEither(m)} >>= return`,
       rhsExpr: fmtEither(m),
@@ -2341,8 +2341,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
       rhsFinal: fmtEither(rhsRes),
       holds,
       verdictSummary: holds
-        ? `两侧均为 ${fmtEither(lhsRes)}，右单位元成立！`
-        : `左侧为 ${fmtEither(lhsRes)}，右侧为 ${fmtEither(rhsRes)} —— 右单位元被破坏！`,
+        ? `两侧均为 ${fmtEither(lhsRes)}，右单位元成立。`
+        : `左侧为 ${fmtEither(lhsRes)}，右侧为 ${fmtEither(rhsRes)} —— 右单位元被破坏。`,
       ghciCode: `((${fmtEither(m)} :: Either String Int) >>= return) == (${fmtEither(m)} :: Either String Int)`,
     };
   }
@@ -2372,7 +2372,7 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
       ? 'badBind (Left _) _ = Right 0; badBind (Right x) k = fmap (+1) (k x)'
       : undefined,
     brokenReason: brokenMode
-      ? '破坏点：badBind 在每次绑定后额外 +1，与 g 的乘 2 操作不满足分配/结合顺序，导致两侧分叉！'
+      ? '破坏点：badBind 在每次绑定后额外 +1，与 g 的乘 2 操作不满足分配/结合顺序，导致两侧分叉。'
       : undefined,
     lhsExpr: `(${fmtEither(m)} >>= f) >>= g`,
     rhsExpr: `${fmtEither(m)} >>= (\\x -> f x >>= g)`,
@@ -2409,8 +2409,8 @@ export function verifyMonadLaw(cfg: LawInputConfig): LawVerificationResult {
     rhsFinal: fmtEither(rhsRes),
     holds,
     verdictSummary: holds
-      ? `左结合与右结合均化简为 ${fmtEither(lhsRes)}，结合律严格成立！`
-      : `左结合得到 ${fmtEither(lhsRes)}，右结合得到 ${fmtEither(rhsRes)} —— 结合律被破坏！`,
+      ? `左结合与右结合均化简为 ${fmtEither(lhsRes)}，结合律严格成立。`
+      : `左结合得到 ${fmtEither(lhsRes)}，右结合得到 ${fmtEither(rhsRes)} —— 结合律被破坏。`,
     ghciCode: `let { f = ${fMeta.code}; g = ${gMeta.code}; m = ${fmtEither(m)} :: Either String Int } in ((m >>= f) >>= g) == (m >>= (\\x -> f x >>= g))`,
   };
 }

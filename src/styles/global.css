@@ -37,6 +37,11 @@ body::before {
   background-size: 18px 18px;
 }
 
+::selection {
+  background-color: var(--accent-soft);
+  color: var(--ink-primary);
+}
+
 #app {
   position: relative;
   z-index: 1;
@@ -262,6 +267,198 @@ summary {
   border-radius: var(--surface-plate-radius);
   border: 1px solid var(--border-code);
   font-family: var(--font-mono);
+}
+
+/* Editorial Async Mode Placeholders & Recoverable Error Fallbacks */
+@keyframes async-editorial-pulse {
+  0%,
+  100% {
+    opacity: 0.48;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.async-view-placeholder,
+.async-view-error {
+  width: 100%;
+  margin-inline: auto;
+}
+
+.async-view-placeholder.is-page,
+.async-view-error.is-page {
+  max-width: var(--breakout);
+  padding: clamp(2rem, 4.5vw, 3.4rem) clamp(1.1rem, 3.5vw, 2.5rem) 4.5rem;
+}
+
+.async-view-placeholder.is-sandbox,
+.async-view-error.is-sandbox {
+  max-width: 1120px;
+  padding: 0.25rem 0 2rem;
+}
+
+.async-placeholder-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+  padding-bottom: 1.45rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.async-placeholder-grid {
+  margin-top: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.async-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: var(--surface-card-radius);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.async-skeleton-bar,
+.async-skeleton-block {
+  display: block;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  animation: async-editorial-pulse 1.5s ease-in-out infinite;
+}
+
+.async-bar-kicker {
+  width: 7.5rem;
+  height: 0.82rem;
+}
+
+.async-bar-heading {
+  width: min(22rem, 70%);
+  height: 2rem;
+}
+
+.async-bar-title {
+  width: 8.5rem;
+  height: 1.1rem;
+}
+
+.async-bar-line {
+  width: 82%;
+  height: 0.9rem;
+}
+
+.async-bar-line.is-short {
+  width: 54%;
+}
+
+.async-skeleton-block {
+  width: 100%;
+  height: 9.5rem;
+}
+
+.async-skeleton-block.async-block-tall {
+  height: 14rem;
+}
+
+.async-skeleton-block.async-block-mid {
+  height: 8.5rem;
+}
+
+.async-loading-caption {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.async-drawer-placeholder {
+  position: fixed;
+  top: var(--header-height);
+  right: 0;
+  bottom: 0;
+  z-index: 65;
+  width: min(520px, 100vw);
+  padding: 1.15rem 1.25rem;
+  border-left: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.async-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.async-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.async-error-card {
+  max-width: 520px;
+  margin-inline: auto;
+  padding: 1.5rem 1.6rem;
+  border-radius: var(--surface-plate-radius);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-paper);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.async-drawer-placeholder.is-error {
+  justify-content: center;
+}
+
+.async-drawer-placeholder.is-error .async-error-card {
+  width: 100%;
+  margin-inline: 0;
+  box-shadow: none;
+}
+
+.async-error-kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--semantic-error);
+  font-weight: 600;
+}
+
+.async-error-title {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.async-error-desc {
+  font-size: 0.88rem;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.async-error-actions {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+@media (max-width: 768px) {
+  .async-placeholder-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Subtle Scholarly Scrollbars */

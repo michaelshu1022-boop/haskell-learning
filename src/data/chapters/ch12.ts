@@ -6,7 +6,7 @@ export const ch12: Chapter = {
   partNumber: '第 12 章',
   lyahTitle: 'A Fistful of Monads',
   title: '来看看几种 Monad',
-  subtitle: '上下文扁平化 (>>=)、Maybe 短路、do 脱糖、List 非确定性搜索与 Monad 三定律',
+  subtitle: '当后续步骤依赖前一步的值时，用 (>>=) 压平嵌套上下文，并用 do 记法组织 Maybe 与 List 计算',
   stage: 'monads-structures',
   stageLabel: '第四阶段 · Monad 家族与不可变结构',
   difficulty: '核心难点',
@@ -48,7 +48,7 @@ export const ch12: Chapter = {
       ],
       embedAnimation: 'functor-applicative-monad',
       imperativeContrast: {
-        title: '三层抽象的本质差异一览',
+        title: '三层抽象的能力差异一览',
         imperativeLabel: '按需求逐级升级',
         imperative: `-- 1) 只需要改盒子里面的值，不会新产生失败/分支：
 fmap (*2) (Just 5)                    -- Just 10
@@ -62,7 +62,7 @@ fmap (\\x -> Just (x + 1)) (Just 5)   -- Just (Just 6)  <-- 产生双层嵌套`,
 Just 5 >>= (\\x -> if x > 0 then Just (x + 1) else Nothing)
 -- 结果: Just 6
 
--- 本质恒等式：
+-- 恒等式：
 join (fmap f m) == (m >>= f)`,
         insight:
           '能用 Functor 就不用 Applicative，能用 Applicative 就不用 Monad——越弱的抽象暴露的静态结构越多，越容易分析、并行与推理。',

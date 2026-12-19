@@ -4888,7 +4888,7 @@ export function evaluateOfflineHaskell(
       stdout: [
         '内置 GHCi 交互命令速查：',
         '  <expr>          求值表达式（支持惰性列表 [1..]、高阶函数、Lambda、Maybe/Either/List Monad）',
-        '  :t <expr>       使用 Hindley-Milner 推导或查询 GHC 9.x 权威类型签名',
+        '  :t <expr>       使用 Hindley-Milner 推导或查询 GHC 9.x 类型签名',
         '  :k <Type>       查询类型或类型类的 Kind（如 :k Maybe, :k Either, :k Monad）',
         '  :info <Symbol>  查看 Typeclass / 数据类型定义与实例（如 :info Functor, :info Monad）',
         '  let x = <expr>  在当前离线会话中绑定变量或函数',
@@ -5000,7 +5000,7 @@ export function evaluateOfflineHaskell(
       const targetKey = AUTHORITATIVE_INFO[exprText] ? exprText : leadingHead;
       return {
         ok: true,
-        stdout: `-- ‘${targetKey}’ 为类型类或类型构造子，自动展示 :info 权威定义：\n${AUTHORITATIVE_INFO[targetKey]}`,
+        stdout: `-- ‘${targetKey}’ 为类型类或类型构造子，自动展示 :info GHC 9.x 类型签名与定义：\n${AUTHORITATIVE_INFO[targetKey]}`,
         stderr: '',
         inferredType: AUTHORITATIVE_KINDS[targetKey],
         engine: 'builtin-offline',

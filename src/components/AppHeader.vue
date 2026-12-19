@@ -78,6 +78,7 @@ const clampedProgress = computed(() =>
         <span
           v-if="activeMode === 'reader' && activeChapterLabel"
           class="masthead-chapter-crumb"
+          :title="activeChapterLabel"
           aria-hidden="true"
         >
           <span class="crumb-sep">/</span>
@@ -189,30 +190,38 @@ const clampedProgress = computed(() =>
 .icon-action {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
   flex-shrink: 0;
-  transition: background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart);
+  transition: background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart), border-color 0.14s var(--ease-out-quart);
 }
 
 .icon-action:hover {
   background-color: var(--bg-elevated);
+  border-color: var(--border-subtle);
   color: var(--ink-primary);
 }
 
 .colophon-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.2rem 0.35rem;
+  gap: 0.42rem;
+  height: 32px;
+  padding: 0 0.4rem;
+  border-radius: var(--radius-sm);
   border: none;
   background: transparent;
   color: var(--ink-primary);
   flex-shrink: 0;
+  transition: background-color 0.14s var(--ease-out-quart);
+}
+
+.colophon-btn:hover {
+  background-color: var(--bg-elevated);
 }
 
 .colophon-glyph {
@@ -380,6 +389,18 @@ const clampedProgress = computed(() =>
   background-color: var(--accent);
   transform-origin: left center;
   will-change: transform;
+}
+
+@media (max-width: 1360px) {
+  .mode-tab {
+    padding: 0 0.56rem;
+    font-size: 0.82rem;
+  }
+
+  .mode-tab::after {
+    left: 0.42rem;
+    right: 0.42rem;
+  }
 }
 
 @media (max-width: 1320px) {
