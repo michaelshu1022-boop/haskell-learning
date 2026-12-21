@@ -11,9 +11,10 @@ FIX_P0_BRIEF.md
 .env.*
 .vercel/
 
-# Hackage full data dump (large files, do not commit)
+# Hackage full data dump & local briefs (do not commit)
 data/hackage/
 data/knowledge/
-PEDAGOGY_V3_BRIEF.md
+*_BRIEF.md
+.stitch/
 STUDIO_V4_BRIEF.md
 STUDIO_V5_BRIEF.md

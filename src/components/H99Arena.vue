@@ -36,7 +36,6 @@ import {
   Columns2,
 } from 'lucide-vue-next';
 import {
-  probeGhciHealth,
   evaluateHaskell,
   ENGINE_META,
   type GhciHealthStatus,
@@ -126,34 +125,14 @@ const SELF_CHECK_ITEMS = [
   },
 ] as const;
 
-// Session-cached localhost GHCi health (never probes on non-localhost hosts)
-let cachedLocalHealth: GhciHealthStatus | null = null;
-let inflightHealthProbe: Promise<GhciHealthStatus> | null = null;
-
-function isLocalHost(): boolean {
-  if (typeof window === 'undefined') return false;
-  const h = window.location.hostname;
-  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
-}
-
+// Strictly default to pure in-browser engine without automatic /api/ghci/health probing
 async function getSessionGhciHealth(): Promise<GhciHealthStatus> {
-  if (!isLocalHost()) {
-    return {
-      bridgeOnline: false,
-      detectedMode: 'builtin-offline',
-      localGhciAvailable: false,
-      checkedAt: Date.now(),
-    };
-  }
-  if (cachedLocalHealth) return cachedLocalHealth;
-  if (!inflightHealthProbe) {
-    inflightHealthProbe = probeGhciHealth(1000).then((res) => {
-      cachedLocalHealth = res;
-      inflightHealthProbe = null;
-      return res;
-    });
-  }
-  return inflightHealthProbe;
+  return {
+    bridgeOnline: false,
+    detectedMode: 'builtin-offline',
+    localGhciAvailable: false,
+    checkedAt: Date.now(),
+  };
 }
 
 // Dataset state

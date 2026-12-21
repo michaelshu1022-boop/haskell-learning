@@ -71,9 +71,9 @@ const HackageExplorer = createAsyncModeView(
 );
 
 const GhciSandboxView = createAsyncModeView(
-  () => import('./components/GhciWorkbench.vue'),
+  () => import('./components/studio/ProgrammingWorkbench.vue'),
   {
-    label: 'GHCi 沙盒',
+    label: '编程工作台',
     variant: 'sandbox',
     onRetry: () => {
       asyncRetryKeys.ghciSandbox += 1;
@@ -875,6 +875,20 @@ const handleLoadGhci = (code: string, label?: string) => {
   }
 };
 
+const handleOpenInWorkbench = async (code: string, label?: string) => {
+  ghciOpen.value = false;
+  incomingGhci.value = {
+    code,
+    label,
+    nonce: ghciNonce++,
+  };
+  activeMode.value = 'sandbox';
+  writeRouteHash('sandbox', activeChapterId.value);
+  await nextTick();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  scheduleScrollRefresh(true);
+};
+
 const handleOpenReduction = async (scenarioId: ReductionScenarioId) => {
   targetReductionId.value = scenarioId;
   activeMode.value = 'reduction';
@@ -1035,13 +1049,11 @@ const handleSearchHackage = async (query: string) => {
         />
       </main>
 
-      <!-- Mode 5: Full-Workspace Embedded GHCi Sandbox -->
+      <!-- Mode 5: Full-Viewport 4-Zone Desktop Programming Workbench -->
       <main v-else-if="activeMode === 'sandbox'" class="sandbox-main">
         <div class="sandbox-container">
           <GhciSandboxView
             :key="asyncRetryKeys.ghciSandbox"
-            :open="true"
-            :embedded="true"
             :incoming-code="incomingGhci"
           />
         </div>
@@ -1064,10 +1076,11 @@ const handleSearchHackage = async (query: string) => {
       v-model:open="ghciOpen"
       :embedded="false"
       :incoming-code="incomingGhci"
+      @open-in-workbench="handleOpenInWorkbench"
     />
 
     <!-- Subtle Floating / Footer Utility Controls: Resume Reading + Shortcuts Help -->
-    <div class="studio-utility-dock" aria-label="快捷工具">
+    <div v-if="activeMode !== 'sandbox'" class="studio-utility-dock" aria-label="快捷工具">
       <button
         v-if="activeMode !== 'reader'"
         type="button"
@@ -1256,21 +1269,21 @@ const handleSearchHackage = async (query: string) => {
               </dl>
             </section>
 
-            <!-- 6. GHCi 沙盒 / 抽屉 -->
+            <!-- 6. 编程工作台 / GHCi 抽屉 -->
             <section class="shortcuts-group" aria-labelledby="sc-group-ghci">
-              <h3 id="sc-group-ghci" class="shortcuts-group-title">GHCi 沙盒 / 抽屉</h3>
+              <h3 id="sc-group-ghci" class="shortcuts-group-title">编程工作台 / GHCi 抽屉</h3>
               <dl class="shortcuts-list">
                 <div class="shortcut-row">
                   <dt class="shortcut-keys">
                     <kbd>Ctrl</kbd><span class="key-sep">/</span><kbd>⌘</kbd><span class="key-sep">+</span><kbd>Enter</kbd>
                   </dt>
-                  <dd class="shortcut-desc">运行表达式（加 <kbd>Shift</kbd> 查 <code>:t</code>）</dd>
+                  <dd class="shortcut-desc">运行代码并可视化（抽屉内加 <kbd>Shift</kbd> 查 <code>:t</code>）</dd>
                 </div>
                 <div class="shortcut-row">
                   <dt class="shortcut-keys">
-                    <kbd>↑</kbd><span class="key-sep">/</span><kbd>↓</kbd>
+                    <kbd>Ctrl</kbd><span class="key-sep">/</span><kbd>⌘</kbd><span class="key-sep">+</span><kbd>S</kbd>
                   </dt>
-                  <dd class="shortcut-desc">单行输入时浏览命令历史</dd>
+                  <dd class="shortcut-desc">保存工作区当前 <code>.hs</code> 文件</dd>
                 </div>
               </dl>
             </section>
@@ -1328,14 +1341,20 @@ const handleSearchHackage = async (query: string) => {
 .sandbox-main {
   flex: 1;
   width: 100%;
-  padding: 1.25rem clamp(1rem, 2.5vw, 2rem) 4.25rem;
+  height: calc(100vh - var(--header-height));
+  padding: 0;
+  margin: 0;
   display: flex;
-  justify-content: center;
+  overflow: hidden;
 }
 
 .sandbox-container {
   width: 100%;
-  max-width: 1120px;
+  max-width: none;
+  height: 100%;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* Subtle Resume-Reading Strip */

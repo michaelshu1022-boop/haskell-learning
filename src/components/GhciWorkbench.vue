@@ -24,6 +24,7 @@ import {
   Laptop,
   AlertTriangle,
   CornerDownLeft,
+  Sparkles,
 } from 'lucide-vue-next';
 import {
   ENGINE_META,
@@ -71,6 +72,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'update:open', val: boolean): void;
+  (e: 'open-in-workbench', code: string, label?: string): void;
 }>();
 
 const PRESET_CHIPS: { label: string; code: string; command?: GhciCommand }[] = [
@@ -121,7 +123,7 @@ const health = ref<GhciHealthStatus>({
   localGhciAvailable: false,
   checkedAt: 0,
 });
-const preferredMode = ref<GhciPreferredMode>('auto');
+const preferredMode = ref<GhciPreferredMode>('builtin-offline');
 const probing = ref(false);
 const running = ref(false);
 const expanded = ref(false);
@@ -158,6 +160,9 @@ const refreshHealth = async () => {
   probing.value = true;
   try {
     health.value = await probeGhciHealth(1200);
+    if (health.value.bridgeOnline && preferredMode.value === 'builtin-offline') {
+      preferredMode.value = 'auto';
+    }
   } finally {
     probing.value = false;
   }
@@ -309,6 +314,11 @@ const closeDrawer = () => {
   emit('update:open', false);
 };
 
+const handleOpenInWorkbench = () => {
+  const code = editorCode.value.trim() || 'map (*2) [1, 2, 3]';
+  emit('open-in-workbench', code, sourceLabel.value || 'GHCi 抽屉');
+};
+
 // Auto-load and run code dispatched from chapters, labs, or Hackage cards.
 // `immediate: true` + `flush: 'post'` ensures the very first click executes
 // immediately even when GhciWorkbench is asynchronously mounted on demand.
@@ -327,25 +337,10 @@ watch(
   { immediate: true, flush: 'post' },
 );
 
-const isLocalDevHost = () => {
-  if (typeof window === 'undefined') return false;
-  const h = window.location.hostname;
-  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
-};
-
-let hasAutoProbed = false;
-
-const maybeAutoProbeHealth = () => {
-  if (hasAutoProbed || !isLocalDevHost()) return;
-  hasAutoProbed = true;
-  void refreshHealth();
-};
-
 watch(
   () => props.open || props.embedded,
   async (isOpen) => {
     if (isOpen) {
-      maybeAutoProbeHealth();
       await nextTick();
       editorTextareaRef.value?.focus();
       await scrollTerminalToBottom();
@@ -354,9 +349,6 @@ watch(
 );
 
 onMounted(() => {
-  if (props.open || props.embedded) {
-    maybeAutoProbeHealth();
-  }
   window.addEventListener('keydown', handleGlobalKeydown);
 });
 
@@ -447,11 +439,11 @@ onUnmounted(() => {
               type="button"
               class="ghci-probe-btn"
               :disabled="probing"
-              title="重新检测可用的运行引擎"
+              title="手动检测并连接本地 GHCi 代理"
               @click="refreshHealth"
             >
               <RefreshCw :size="13" :class="{ 'is-spinning': probing }" />
-              <span>{{ probing ? '检测中' : '重测' }}</span>
+              <span>{{ probing ? '检测中' : health.bridgeOnline ? '重测' : '连接本地代理' }}</span>
             </button>
           </div>
 
@@ -664,6 +656,17 @@ onUnmounted(() => {
               >
                 <Code2 :size="14" />
                 <span>检查类型 (:t)</span>
+              </button>
+
+              <button
+                v-if="!embedded"
+                type="button"
+                class="ghci-btn-type"
+                title="在 4 区编程工作台中打开并运行动画可视化"
+                @click="handleOpenInWorkbench"
+              >
+                <Sparkles :size="14" />
+                <span>在工作台可视化运行</span>
               </button>
             </div>
 

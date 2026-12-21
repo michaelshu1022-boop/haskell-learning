@@ -37,7 +37,7 @@ const MODE_TABS: { id: AppMode; label: string; shortLabel: string; icon: ModeIco
   { id: 'reduction', label: '归约步进', shortLabel: '归约', icon: 'reduction' },
   { id: 'typeclass', label: '类型类图谱', shortLabel: '类型类', icon: 'typeclass' },
   { id: 'h99', label: 'H-99 练习场', shortLabel: 'H-99', icon: 'h99' },
-  { id: 'sandbox', label: 'GHCi 沙盒', shortLabel: 'GHCi', icon: 'terminal' },
+  { id: 'sandbox', label: '编程工作台', shortLabel: '工作台', icon: 'terminal' },
   { id: 'hackage', label: 'Hackage 速查', shortLabel: '速查', icon: 'library' },
 ];
 

@@ -62,6 +62,14 @@ export default defineConfig({
             }
           }
 
+          if (
+            normalized.includes('/src/engine/studioEvaluator.ts') ||
+            normalized.includes('/src/engine/haskellHighlighter.ts') ||
+            normalized.includes('/src/data/studioWorkspace.ts')
+          ) {
+            return 'studio-engine';
+          }
+
           if (normalized.includes('/src/services/ghciEngine.ts')) {
             return 'ghci-engine';
           }
