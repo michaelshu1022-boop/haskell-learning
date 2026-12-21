@@ -4,7 +4,15 @@ let lastHandledWorkbenchNonce = 0;
 </script>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import {
+  ref,
+  computed,
+  watch,
+  onMounted,
+  onUnmounted,
+  nextTick,
+  type ComponentPublicInstance,
+} from 'vue';
 import {
   FileCode2,
   Files,
@@ -184,7 +192,10 @@ const leftTab = ref<'files' | 'snippets'>('files');
 const snippetSearch = ref('');
 const renamingFileId = ref<string | null>(null);
 const renameDraft = ref('');
-const renameInputRef = ref<HTMLInputElement | null>(null);
+let activeRenameInputEl: HTMLInputElement | null = null;
+const setRenameInputRef = (el: Element | ComponentPublicInstance | null) => {
+  activeRenameInputEl = el instanceof HTMLInputElement ? el : null;
+};
 
 // Zone 2: Editor, toolbar & engine state
 const editorRef = ref<HaskellEditorExposed | null>(null);
@@ -296,6 +307,23 @@ const groupedSnippets = computed(() => {
   })).filter((group) => group.items.length > 0);
 });
 
+const EXAMPLE_SHORT_LABELS: Record<string, string> = {
+  'builtin-map': '01 · map (*2)',
+  'builtin-filter': '02 · filter even',
+  'builtin-fold': '03 · foldr / foldl',
+  'builtin-pipeline': '04 · 组合管道 (.)',
+  'builtin-comprehension': '05 · 列表推导',
+  'builtin-recursion': '06 · 递归 qsort',
+  'builtin-lazy-zip': '07 · zipWith 惰性',
+  'builtin-map-zip': '08 · map + zip 组合',
+  'builtin-three-stage': '09 · 三阶段组合流',
+  'builtin-zipwith-nested': '10 · 双分支 zipWith',
+};
+
+const formatExampleOptionLabel = (example: WorkspaceFile): string =>
+  EXAMPLE_SHORT_LABELS[example.id] ??
+  example.name.replace(/\.hs$/, '').replace(/^(\d+)_/, '$1 · ');
+
 const activeBuiltInId = computed<string>(() => {
   return BUILTIN_STUDIO_FILES.some((b) => b.id === activeFile.value.id)
     ? activeFile.value.id
@@ -406,8 +434,8 @@ const startRename = (file: WorkspaceFile) => {
   renamingFileId.value = file.id;
   renameDraft.value = file.name;
   void nextTick(() => {
-    const input = renameInputRef.value;
-    if (input) {
+    const input = activeRenameInputEl;
+    if (input && typeof input.focus === 'function') {
       input.focus();
       const dotIdx = file.name.lastIndexOf('.');
       input.setSelectionRange(0, dotIdx > 0 ? dotIdx : file.name.length);
@@ -419,6 +447,7 @@ const commitRename = (file: WorkspaceFile) => {
   if (renamingFileId.value !== file.id) return;
   const trimmed = renameDraft.value.trim();
   renamingFileId.value = null;
+  activeRenameInputEl = null;
   if (!trimmed) return;
   const normalized = /\.hs$/i.test(trimmed) ? trimmed : `${trimmed}.hs`;
   const duplicate = files.value.some(
@@ -432,6 +461,7 @@ const commitRename = (file: WorkspaceFile) => {
 
 const cancelRename = () => {
   renamingFileId.value = null;
+  activeRenameInputEl = null;
   renameDraft.value = '';
 };
 
@@ -935,7 +965,7 @@ onUnmounted(() => {
 
             <input
               v-if="renamingFileId === file.id"
-              ref="renameInputRef"
+              :ref="setRenameInputRef"
               v-model="renameDraft"
               type="text"
               class="file-rename-input mono-num"
@@ -1094,13 +1124,13 @@ onUnmounted(() => {
               aria-label="示例代码快速加载"
               @change="handleLoadBuiltInExample"
             >
-              <option value="" disabled>选择内置示例...</option>
+              <option value="" disabled>选择示例...</option>
               <option
                 v-for="example in BUILTIN_STUDIO_FILES"
                 :key="example.id"
                 :value="example.id"
               >
-                示例：{{ example.name.replace(/\.hs$/, '') }}
+                {{ formatExampleOptionLabel(example) }}
               </option>
             </select>
           </label>
@@ -1546,6 +1576,51 @@ onUnmounted(() => {
             </div>
           </div>
 
+          <section
+            v-if="evalResult.stages && evalResult.stages.length >= 2"
+            class="explain-stages-card"
+            aria-label="多阶段数据流拆解"
+          >
+            <div class="explain-stages-head">
+              <span class="explain-stages-title">
+                <Layers :size="12" />
+                <span>多阶段数据流拆解</span>
+              </span>
+              <span class="explain-stages-count mono-num">
+                {{ evalResult.stages.length }} 阶段
+              </span>
+            </div>
+            <div class="explain-stages-flow">
+              <template v-for="(stage, sIdx) in evalResult.stages" :key="stage.id">
+                <button
+                  type="button"
+                  class="explain-stage-pill"
+                  :class="{
+                    'is-active':
+                      currentStepIndex >= stage.startStepIndex &&
+                      currentStepIndex <= stage.endStepIndex,
+                  }"
+                  :title="`${stage.inputExpr} → ${stage.outputSummary}`"
+                  @click="jumpToVisualizerStep(stage.startStepIndex)"
+                >
+                  <span class="explain-stage-name">
+                    Stage {{ stage.stageIndex + 1 }} · {{ stage.label || stage.name }}
+                  </span>
+                  <span class="explain-stage-io mono-num">
+                    {{ stage.outputSummary }}
+                  </span>
+                </button>
+                <span
+                  v-if="sIdx < evalResult.stages.length - 1"
+                  class="explain-stage-arrow"
+                  aria-hidden="true"
+                >
+                  →
+                </span>
+              </template>
+            </div>
+          </section>
+
           <section class="steps-explain-section">
             <div class="steps-explain-head">
               <h3>逐步语义解释</h3>
@@ -1562,6 +1637,16 @@ onUnmounted(() => {
               >
                 <div class="explain-step-top">
                   <span class="explain-step-num mono-num">#{{ idx + 1 }}</span>
+                  <span
+                    v-if="
+                      evalResult.stages &&
+                      evalResult.stages.length >= 2 &&
+                      step.stageIndex !== undefined
+                    "
+                    class="explain-step-stage mono-num"
+                  >
+                    S{{ step.stageIndex + 1 }}
+                  </span>
                   <span class="explain-step-title">{{ step.title }}</span>
                   <span class="explain-step-rule">{{ step.rule }}</span>
                 </div>
@@ -2138,13 +2223,13 @@ onUnmounted(() => {
 .example-select {
   height: 28px;
   line-height: 26px;
-  max-width: 176px;
-  padding: 0 0.5rem;
+  max-width: 184px;
+  padding: 0 0.45rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
   color: var(--ink-secondary);
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -2159,7 +2244,7 @@ onUnmounted(() => {
 
 @media (max-width: 1360px) {
   .example-select {
-    max-width: 134px;
+    max-width: 156px;
   }
 
   .tb-label-wide,
@@ -3139,6 +3224,109 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Multi-Stage Composite Breakdown in Explanation Tab */
+.explain-stages-card {
+  padding: 0.62rem 0.68rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-border);
+  background-color: var(--accent-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 0.46rem;
+}
+
+.explain-stages-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.explain-stages-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.explain-stages-count {
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 0.06rem 0.36rem;
+  border-radius: 999px;
+  background-color: var(--bg-surface);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+
+.explain-stages-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.explain-stage-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.08rem;
+  max-width: 100%;
+  padding: 0.3rem 0.48rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.explain-stage-pill:hover {
+  border-color: var(--accent);
+}
+
+.explain-stage-pill.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.explain-stage-name {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.explain-stage-io {
+  font-size: 0.67rem;
+  color: var(--ink-secondary);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explain-stage-arrow {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent);
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.explain-step-stage {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 0.04rem 0.28rem;
+  border-radius: 3px;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
 }
 
 /* Step Explanations */

@@ -64,6 +64,7 @@ export default defineConfig({
 
           if (
             normalized.includes('/src/engine/studioEvaluator.ts') ||
+            normalized.includes('/src/engine/composableTracer.ts') ||
             normalized.includes('/src/engine/haskellHighlighter.ts') ||
             normalized.includes('/src/data/studioWorkspace.ts')
           ) {

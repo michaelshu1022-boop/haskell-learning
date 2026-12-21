@@ -89,6 +89,30 @@ qsort [3, 1, 4, 1, 5]`,
 -- 也可把最后一行替换为惰性无限流示例：take 5 [1..]
 zipWith (+) [1, 2, 3] [10, 20, 30]`,
   ),
+  makeBuiltInFile(
+    'builtin-map-zip',
+    '08_MapZipCompose.hs',
+    '两阶段嵌套组合：先 zip 配对两列表，再 map 解构元组相加',
+    `-- 两阶段嵌套组合：先用 zip 逐位配对生成二元组，再由 map 解构求和
+-- 顶部多阶段数据流将自动拆解 Stage 1 (zip) → Stage 2 (map)
+map (\\(a, b) -> a + b) (zip [1, 2, 3] [10, 20, 30])`,
+  ),
+  makeBuiltInFile(
+    'builtin-three-stage',
+    '09_ThreeStagePipeline.hs',
+    '三阶段函数组合管道：filter even → map (*2) → sum',
+    `-- 三阶段函数组合管道：使用 (.) 与 ($) 串联筛选、映射与聚合
+-- 自动拆解 Stage 1 (filter) → Stage 2 (map) → Stage 3 (sum)
+sum . map (*2) . filter even $ [1..8]`,
+  ),
+  makeBuiltInFile(
+    'builtin-zipwith-nested',
+    '10_ZipWithNested.hs',
+    '双分支多阶段组合：两路预处理后交由 zipWith (*) 逐位相乘',
+    `-- 双分支多阶段组合：左路 map (+1) 与右路 filter odd 各自求值，再由 zipWith (*) 逐位相乘
+-- 点击顶部任意阶段即可直接跳转并播放对应步进动画
+zipWith (*) (map (+1) [1, 2, 3]) (filter odd [1..6])`,
+  ),
 ];
 
 export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
@@ -120,6 +144,33 @@ export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
     badge: 'zipWith',
     code: 'zipWith (+) [1, 2, 3] [10, 20, 30]',
   },
+  {
+    id: 'snip-concatmap-filter',
+    title: '筛选后展平映射',
+    category: 'higher-order',
+    categoryLabel: '列表高阶函数',
+    description: '先 filter (>1) 筛选，再由 concatMap 展开为两倍长度列表。',
+    badge: 'concatMap',
+    code: 'concatMap (\\x -> [x, x * 10]) (filter (>1) [1, 2, 3])',
+  },
+  {
+    id: 'snip-nub-dedup',
+    title: 'nub 列表保序去重',
+    category: 'higher-order',
+    categoryLabel: '列表高阶函数',
+    description: '剔除重复元素并保留每个值首次出现的顺序。',
+    badge: 'nub',
+    code: 'nub [1, 2, 1, 3, 2, 4]',
+  },
+  {
+    id: 'snip-sort-list',
+    title: 'sort 列表升序排序',
+    category: 'higher-order',
+    categoryLabel: '列表高阶函数',
+    description: '对无序列表执行归并排序并观察重排结果。',
+    badge: 'sort',
+    code: 'sort [4, 1, 5, 2, 3]',
+  },
 
   // 2. 折叠 Fold
   {
@@ -149,6 +200,15 @@ export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
     badge: "foldl'",
     code: "foldl' (+) 0 [1, 2, 3, 4]",
   },
+  {
+    id: 'snip-scanl-prefix',
+    title: 'scanl 前缀和扫描轨迹',
+    category: 'folds',
+    categoryLabel: '折叠 Fold',
+    description: '保留每次左折叠累加器快照，生成完整前缀和列表。',
+    badge: 'scanl',
+    code: 'scanl (+) 0 [1, 2, 3, 4]',
+  },
 
   // 3. 函数组合与管道
   {
@@ -159,6 +219,42 @@ export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
     description: '用 (.) 组合 filter even 与 map (+1) 形成两阶段管道。',
     badge: '(.)',
     code: '(map (+1) . filter even) [1..6]',
+  },
+  {
+    id: 'snip-map-zip-compose',
+    title: '配对后映射组合',
+    category: 'composition',
+    categoryLabel: '函数组合与管道',
+    description: '先 zip 配对生成元组，再由 map 解构元组计算逐项和。',
+    badge: 'map + zip',
+    code: 'map (\\(a, b) -> a + b) (zip [1, 2, 3] [10, 20, 30])',
+  },
+  {
+    id: 'snip-three-stage-sum',
+    title: '三阶段过滤-映射-求和管道',
+    category: 'composition',
+    categoryLabel: '函数组合与管道',
+    description: '通过 (.) 与 ($) 串联 filter even、map (*2) 与 sum。',
+    badge: '3-Stage',
+    code: 'sum . map (*2) . filter even $ [1..8]',
+  },
+  {
+    id: 'snip-zipwith-dual-branch',
+    title: '双分支转换后逐位相乘',
+    category: 'composition',
+    categoryLabel: '函数组合与管道',
+    description: '分别对两路列表执行 map (+1) 与 filter odd，再 zipWith (*) 合并。',
+    badge: 'zipWith',
+    code: 'zipWith (*) (map (+1) [1, 2, 3]) (filter odd [1..6])',
+  },
+  {
+    id: 'snip-take-rev-map',
+    title: '映射-反转-切片三阶段流',
+    category: 'composition',
+    categoryLabel: '函数组合与管道',
+    description: '依次执行 map (*3)、reverse 与 take 4 的多阶段数据流。',
+    badge: 'take . rev',
+    code: 'take 4 . reverse . map (*3) $ [1..6]',
   },
   {
     id: 'snip-dollar-pipe',
@@ -289,11 +385,18 @@ export const PRELUDE_COMPLETIONS: CompletionItem[] = [
   { label: 'scanl', kind: 'function', detail: '(b -> a -> b) -> b -> [a] -> [b]', doc: '记录每步累加中间值的左扫描' },
   { label: 'scanr', kind: 'function', detail: '(a -> b -> b) -> b -> [a] -> [b]', doc: '记录每步累加中间值的右扫描' },
   { label: 'zip', kind: 'function', detail: '[a] -> [b] -> [(a, b)]', doc: '将两个列表逐位配对成二元组列表' },
+  { label: 'zip3', kind: 'function', detail: '[a] -> [b] -> [c] -> [(a, b, c)]', doc: '将三个列表逐位配对成三元组列表' },
   { label: 'zipWith', kind: 'function', detail: '(a -> b -> c) -> [a] -> [b] -> [c]', doc: '用二元函数将两个列表逐位合并' },
+  { label: 'unzip', kind: 'function', detail: '[(a, b)] -> ([a], [b])', doc: '将二元组列表拆分为两个独立列表' },
+  { label: 'curry', kind: 'function', detail: '((a, b) -> c) -> a -> b -> c', doc: '将接受二元组的函数转换为柯里化二元函数' },
+  { label: 'uncurry', kind: 'function', detail: '(a -> b -> c) -> (a, b) -> c', doc: '将柯里化二元函数转换为接受二元组的函数' },
   { label: 'take', kind: 'function', detail: 'Int -> [a] -> [a]', doc: '惰性提取列表前 n 个元素（可用于无限列表）' },
   { label: 'drop', kind: 'function', detail: 'Int -> [a] -> [a]', doc: '丢弃列表前 n 个元素并返回剩余部分' },
   { label: 'takeWhile', kind: 'function', detail: '(a -> Bool) -> [a] -> [a]', doc: '从头开始持续提取元素直至谓词首次为 False' },
   { label: 'dropWhile', kind: 'function', detail: '(a -> Bool) -> [a] -> [a]', doc: '从头开始丢弃满足谓词的元素' },
+  { label: 'span', kind: 'function', detail: '(a -> Bool) -> [a] -> ([a], [a])', doc: '按谓词拆分为满足前缀与剩余后缀的二元组' },
+  { label: 'break', kind: 'function', detail: '(a -> Bool) -> [a] -> ([a], [a])', doc: '在首个满足谓词的元素处将列表拆分为两段' },
+  { label: 'splitAt', kind: 'function', detail: 'Int -> [a] -> ([a], [a])', doc: '在位置 n 处将列表拆分为前 n 项与剩余部分' },
   { label: 'head', kind: 'function', detail: '[a] -> a', doc: '返回非空列表的首元素（空列表报错）' },
   { label: 'tail', kind: 'function', detail: '[a] -> [a]', doc: '返回除首元素外的剩余子列表' },
   { label: 'init', kind: 'function', detail: '[a] -> [a]', doc: '返回除末元素外的所有元素' },
@@ -301,16 +404,24 @@ export const PRELUDE_COMPLETIONS: CompletionItem[] = [
   { label: 'null', kind: 'function', detail: 'Foldable t => t a -> Bool', doc: 'O(1) 判断结构是否为空' },
   { label: 'length', kind: 'function', detail: 'Foldable t => t a -> Int', doc: '计算列表或容器的元素个数' },
   { label: 'reverse', kind: 'function', detail: '[a] -> [a]', doc: '反转有限列表的元素顺序' },
+  { label: 'sort', kind: 'function', detail: 'Ord a => [a] -> [a]', doc: '按升序对可比较列表元素执行排序' },
+  { label: 'nub', kind: 'function', detail: 'Eq a => [a] -> [a]', doc: '去除列表中重复元素并保留首次出现顺序' },
+  { label: 'intersperse', kind: 'function', detail: 'a -> [a] -> [a]', doc: '在列表相邻元素之间插入指定分隔元素' },
   { label: 'sum', kind: 'function', detail: '(Foldable t, Num a) => t a -> a', doc: '对数值容器求和' },
   { label: 'product', kind: 'function', detail: '(Foldable t, Num a) => t a -> a', doc: '对数值容器求积' },
   { label: 'maximum', kind: 'function', detail: '(Foldable t, Ord a) => t a -> a', doc: '返回非空容器中的最大值' },
   { label: 'minimum', kind: 'function', detail: '(Foldable t, Ord a) => t a -> a', doc: '返回非空容器中的最小值' },
-  { label: 'concat', kind: 'function', detail: '[[a]] -> [a]', doc: '将二维列表展平为一维列表' },
-  { label: 'concatMap', kind: 'function', detail: '(a -> [b]) -> [a] -> [b]', doc: '先映射为列表再展平（等价于列表 Monad >>=）' },
-  { label: 'elem', kind: 'function', detail: 'Eq a => a -> [a] -> Bool', doc: '判断元素是否存在于列表中' },
+  { label: 'and', kind: 'function', detail: 'Foldable t => t Bool -> Bool', doc: '判断布尔容器中所有元素是否全为 True' },
+  { label: 'or', kind: 'function', detail: 'Foldable t => t Bool -> Bool', doc: '判断布尔容器中是否存在至少一个 True' },
+  { label: 'any', kind: 'function', detail: 'Foldable t => (a -> Bool) -> t a -> Bool', doc: '判断容器中是否存在至少一个满足谓词的元素' },
+  { label: 'all', kind: 'function', detail: 'Foldable t => (a -> Bool) -> t a -> Bool', doc: '判断容器中是否所有元素均满足谓词' },
+  { label: 'concat', kind: 'function', detail: 'Foldable t => t [a] -> [a]', doc: '将二维列表或可折叠列表序列展平为一维列表' },
+  { label: 'concatMap', kind: 'function', detail: 'Foldable t => (a -> [b]) -> t a -> [b]', doc: '先映射为列表再展平（等价于列表 Monad >>=）' },
+  { label: 'elem', kind: 'function', detail: '(Foldable t, Eq a) => a -> t a -> Bool', doc: '判断元素是否存在于列表或容器中' },
   { label: 'repeat', kind: 'function', detail: 'a -> [a]', doc: '构造无限重复同一元素的惰性列表' },
   { label: 'replicate', kind: 'function', detail: 'Int -> a -> [a]', doc: '生成包含 n 个相同元素的列表' },
   { label: 'iterate', kind: 'function', detail: '(a -> a) -> a -> [a]', doc: '生成 [x, f x, f (f x), ...] 无限序列' },
+  { label: 'cycle', kind: 'function', detail: '[a] -> [a]', doc: '将非空列表无限首尾循环拼接为惰性无限流' },
   { label: 'even', kind: 'function', detail: 'Integral a => a -> Bool', doc: '判断整数是否为偶数' },
   { label: 'odd', kind: 'function', detail: 'Integral a => a -> Bool', doc: '判断整数是否为奇数' },
   { label: 'id', kind: 'function', detail: 'a -> a', doc: '恒等函数，原样返回输入值' },
@@ -345,6 +456,9 @@ export const PRELUDE_COMPLETIONS: CompletionItem[] = [
   { label: 'Either', kind: 'type', detail: 'Type -> Type -> Type', doc: '双分支结果容器类型' },
 
   // Operators
+  { label: '.', kind: 'operator', detail: '(b -> c) -> (a -> b) -> a -> c', doc: '函数组合运算符，构建从右向左的数据流管道' },
+  { label: '$', kind: 'operator', detail: '(a -> b) -> a -> b', doc: '低优先级右结合应用运算符，减少括号嵌套' },
+  { label: ':', kind: 'operator', detail: 'a -> [a] -> [a]', doc: '列表构造运算符 (cons)，O(1) 在表头压入元素' },
   { label: '>>=', kind: 'operator', detail: 'Monad m => m a -> (a -> m b) -> m b', doc: 'Monad 顺序绑定运算符 (bind)' },
   { label: '<$>', kind: 'operator', detail: 'Functor f => (a -> b) -> f a -> f b', doc: 'fmap 的中缀别名' },
   { label: '<*>', kind: 'operator', detail: 'Applicative f => f (a -> b) -> f a -> f b', doc: 'Applicative 上下文函数应用' },

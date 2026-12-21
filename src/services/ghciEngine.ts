@@ -250,6 +250,7 @@ const AUTHORITATIVE_TYPES: Record<string, string> = {
   map: '(a -> b) -> [a] -> [b]',
   filter: '(a -> Bool) -> [a] -> [a]',
   zip: '[a] -> [b] -> [(a, b)]',
+  zip3: '[a] -> [b] -> [c] -> [(a, b, c)]',
   zipWith: '(a -> b -> c) -> [a] -> [b] -> [c]',
   take: 'Int -> [a] -> [a]',
   drop: 'Int -> [a] -> [a]',
@@ -2711,6 +2712,17 @@ function createPreludeEnv(): Env {
   regFn('zip', 2, ([xsT, ysT], ctx) => {
     const pairFn = curried(2, '(,)', ([a, b]) => ({ tag: 'tuple', items: [a, b] }));
     return zipWithLazy(pairFn, force(xsT, ctx), force(ysT, ctx), ctx);
+  });
+  regFn('zip3', 3, ([xsT, ysT, zsT], ctx) => {
+    const { items: xs } = listToArray(force(xsT, ctx), ctx, MAX_EVAL_STEPS);
+    const { items: ys } = listToArray(force(ysT, ctx), ctx, MAX_EVAL_STEPS);
+    const { items: zs } = listToArray(force(zsT, ctx), ctx, MAX_EVAL_STEPS);
+    const n = Math.min(xs.length, ys.length, zs.length);
+    const out: Thunk[] = [];
+    for (let i = 0; i < n; i++) {
+      out.push(valThunk({ tag: 'tuple', items: [valThunk(xs[i]!), valThunk(ys[i]!), valThunk(zs[i]!)] }));
+    }
+    return arrayToList(out);
   });
   regFn('zipWith', 3, ([fT, xsT, ysT], ctx) => zipWithLazy(force(fT, ctx), force(xsT, ctx), force(ysT, ctx), ctx));
   regFn('unzip', 1, ([xsT], ctx) => {

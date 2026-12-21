@@ -1,4 +1,5 @@
 import { evaluateOfflineHaskell, resetOfflineSession } from '../services/ghciEngine';
+import { traceComposableExpression } from './composableTracer';
 import type {
   CompletionItem,
   StudioDiagnostic,
@@ -1861,8 +1862,11 @@ export function evaluateStudioSource(source: string): StudioEvalResult {
   }
 
   const trace = parts.expression
-    ? generateDynamicTrace(parts.expression, value, inferredType, parts.preambleLines)
-    : buildGenericTrace('(模块定义已加载)', value, inferredType);
+    ? traceComposableExpression(parts.expression, value, inferredType, parts.preambleLines)
+    : {
+        ...buildGenericTrace('(模块定义已加载)', value, inferredType),
+        stages: [],
+      };
 
   return {
     ok: true,
@@ -1874,6 +1878,7 @@ export function evaluateStudioSource(source: string): StudioEvalResult {
     vizKind: trace.vizKind,
     vizTitle: trace.vizTitle,
     vizSubtitle: trace.vizSubtitle,
+    stages: trace.stages,
     steps: trace.steps,
     diagnostics: [],
     stdoutLines: [

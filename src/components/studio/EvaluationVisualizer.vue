@@ -6,6 +6,8 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUpDown,
+  Box,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -16,11 +18,13 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Scissors,
   Sparkles,
   Workflow,
   X,
 } from 'lucide-vue-next';
 import type {
+  CompositeStage,
   StudioEvalResult,
   VizKind,
   VizListItem,
@@ -51,10 +55,14 @@ const VIZ_KIND_META: Record<VizKind, { tag: string; label: string }> = {
   foldl: { tag: 'FOLDL', label: '左折叠' },
   pipeline: { tag: 'PIPELINE', label: '函数组合管道' },
   comprehension: { tag: 'LIST COMP', label: '列表推导' },
-  zipWith: { tag: 'ZIPWITH', label: '双列表配对' },
+  zipWith: { tag: 'ZIPWITH', label: '双列表二元配对' },
+  zip: { tag: 'ZIP', label: '多轨对齐配对' },
   'take-lazy': { tag: 'LAZY', label: '惰性按需流' },
+  slice: { tag: 'SLICE', label: '序列切片截取' },
+  reorder: { tag: 'REORDER', label: '序列重排合并' },
+  container: { tag: 'CONTEXT', label: '容器上下文计算' },
   recursion: { tag: 'RECURSION', label: '等式递归栈' },
-  generic: { tag: 'EVAL', label: '逐步求值' },
+  generic: { tag: 'REDUCE', label: '等式归约' },
 };
 
 const RULE_KIND_CLASS: Record<VizStep['ruleKind'], string> = {
@@ -70,6 +78,7 @@ const RULE_KIND_CLASS: Record<VizStep['ruleKind'], string> = {
 
 const stageRef = ref<HTMLElement | null>(null);
 const progressBarRef = ref<HTMLElement | null>(null);
+const ribbonTrackRef = ref<HTMLElement | null>(null);
 
 const isPlaying = ref(false);
 const speed = ref<PlaybackSpeed>(1);
@@ -79,6 +88,7 @@ const isScrubbing = ref(false);
 let prevOutputIds = new Set<string>();
 let prevRejectedIds = new Set<string>();
 let prevPipelineItemIds = new Set<string>();
+let lastStageKey = '';
 
 let gsapCtx: gsap.Context | null = null;
 let playTimer: ReturnType<typeof setInterval> | null = null;
@@ -91,13 +101,54 @@ const safeStepIndex = computed(() => {
   return Math.min(Math.max(0, props.currentStepIndex), totalSteps.value - 1);
 });
 
-const currentStep = computed<VizStep | null>(() => {
+const activeStep = computed<VizStep | null>(() => {
   if (totalSteps.value === 0) return null;
   return steps.value[safeStepIndex.value] ?? steps.value[0] ?? null;
 });
 
-const vizKind = computed<VizKind>(() => props.result?.vizKind ?? 'generic');
-const vizMeta = computed(() => VIZ_KIND_META[vizKind.value] ?? VIZ_KIND_META.generic);
+// Alias kept for template clarity
+const currentStep = activeStep;
+
+const compositeStages = computed<CompositeStage[]>(() =>
+  props.result?.ok && props.result.stages ? props.result.stages : [],
+);
+
+const hasCompositeStages = computed(() => compositeStages.value.length >= 2);
+
+const activeStageIndex = computed<number>(() => {
+  if (!hasCompositeStages.value) return 0;
+  const step = activeStep.value;
+  if (step) {
+    if (
+      typeof step.stageIndex === 'number' &&
+      step.stageIndex >= 0 &&
+      step.stageIndex < compositeStages.value.length
+    ) {
+      return step.stageIndex;
+    }
+    if (step.stageId) {
+      const byId = compositeStages.value.findIndex((s) => s.id === step.stageId);
+      if (byId !== -1) return byId;
+    }
+  }
+  const byRange = compositeStages.value.findIndex(
+    (s) => safeStepIndex.value >= s.startStepIndex && safeStepIndex.value <= s.endStepIndex,
+  );
+  return byRange !== -1 ? byRange : 0;
+});
+
+const activeStage = computed<CompositeStage | null>(() => {
+  if (!hasCompositeStages.value) return null;
+  return compositeStages.value[activeStageIndex.value] ?? null;
+});
+
+const activeVizKind = computed<VizKind>(
+  () => activeStep.value?.stepVizKind ?? props.result?.vizKind ?? 'generic',
+);
+
+const vizMeta = computed(
+  () => VIZ_KIND_META[activeVizKind.value] ?? VIZ_KIND_META.generic,
+);
 
 const progressPercent = computed(() => {
   if (totalSteps.value <= 1) return totalSteps.value === 1 ? 100 : 0;
@@ -109,42 +160,69 @@ const canStepNext = computed(
   () => totalSteps.value > 1 && safeStepIndex.value < totalSteps.value - 1,
 );
 
+const isConcatMapStep = computed(() => {
+  const step = activeStep.value;
+  const text = `${step?.operatorLabel ?? ''} ${step?.stageLabel ?? ''} ${step?.title ?? ''}`;
+  return /concatMap/i.test(text);
+});
+
 const foldVariant = computed<'foldr' | 'foldl-strict' | 'foldl-lazy'>(() => {
-  if (vizKind.value === 'foldr') return 'foldr';
-  const expr = props.result?.expressionEvaluated ?? '';
-  const title = props.result?.vizTitle ?? '';
-  const stepAcc = currentStep.value?.accumulator;
-  if (expr.includes("foldl'") || title.includes("foldl'") || stepAcc?.isThunk === false) {
+  if (activeVizKind.value === 'foldr') return 'foldr';
+  const step = activeStep.value;
+  const contextText = [
+    step?.operatorLabel ?? '',
+    step?.stageLabel ?? '',
+    step?.title ?? '',
+    props.result?.vizTitle ?? '',
+    props.result?.expressionEvaluated ?? '',
+  ].join(' ');
+  if (contextText.includes("foldl'") || step?.accumulator?.isThunk === false) {
     return 'foldl-strict';
   }
   return 'foldl-lazy';
 });
 
+const isScanFold = computed(() => {
+  const step = activeStep.value;
+  const text = [
+    step?.operatorLabel ?? '',
+    step?.stageLabel ?? '',
+    step?.title ?? '',
+    props.result?.vizTitle ?? '',
+  ].join(' ');
+  return /\bscan[lr]1?\b/i.test(text);
+});
+
 const foldHeaderLabel = computed(() => {
+  if (isScanFold.value) {
+    return activeVizKind.value === 'foldr' ? '← scanr 右扫描流' : '→ scanl 左扫描流';
+  }
   if (foldVariant.value === 'foldr') return '← foldr 右结合';
   if (foldVariant.value === 'foldl-strict') return "→ foldl' 严格 WHNF";
   return '→ foldl 左结合 Thunk 链';
 });
 
 const predicateVerdict = computed<'pass' | 'reject' | 'neutral'>(() => {
-  const step = currentStep.value;
+  const step = activeStep.value;
   if (!step) return 'neutral';
   const detail = step.transformDetail ?? '';
   if (/\bTrue\b|通过|保留|✓/i.test(detail)) return 'pass';
-  if (/\bFalse\b|剔除|丢弃|未通过|×|✗/i.test(detail)) return 'reject';
+  if (/\bFalse\b|剔除|丢弃|未通过|截断|×|✗/i.test(detail)) return 'reject';
   const activeIdx = step.activeInputIndex;
   const activeItem =
-    activeIdx !== undefined ? step.inputItems?.[activeIdx] : step.inputItems?.find((i) => i.status === 'active');
+    activeIdx !== undefined
+      ? step.inputItems?.[activeIdx]
+      : step.inputItems?.find((i) => i.status === 'active');
   if (activeItem?.status === 'accepted') return 'pass';
   if (activeItem?.status === 'rejected') return 'reject';
   return 'neutral';
 });
 
 const expressionParts = computed(() => {
-  const step = currentStep.value;
+  const step = activeStep.value;
   if (!step) return { before: '', match: '', after: '', detachedHighlight: '' };
   const expr = step.expression || '';
-  const hl = step.highlightExpr?.trim() ?? '';
+  const hl = step.highlightExpr?.trim() || step.redex?.active?.trim() || '';
   if (!hl) {
     return { before: expr, match: '', after: '', detachedHighlight: '' };
   }
@@ -160,36 +238,104 @@ const expressionParts = computed(() => {
   };
 });
 
-const zipPairs = computed(() => {
-  const step = currentStep.value;
+const hasTertiaryItems = computed(() => Boolean(activeStep.value?.tertiaryItems?.length));
+
+const zipTuples = computed(() => {
+  const step = activeStep.value;
   if (!step) return [];
   const primary = step.inputItems ?? [];
   const secondary = step.secondaryItems ?? [];
-  const len = Math.max(primary.length, secondary.length);
-  const pairs: {
+  const tertiary = step.tertiaryItems ?? [];
+  const len = Math.max(primary.length, secondary.length, tertiary.length);
+  const rows: {
     index: number;
     left?: VizListItem;
     right?: VizListItem;
+    third?: VizListItem;
     isActive: boolean;
     isDone: boolean;
   }[] = [];
   for (let i = 0; i < len; i += 1) {
     const left = primary[i];
     const right = secondary[i];
+    const third = tertiary[i];
     const isActive =
       step.activeInputIndex === i ||
       left?.status === 'active' ||
-      right?.status === 'active';
+      right?.status === 'active' ||
+      third?.status === 'active';
     const isDone =
       !isActive &&
       (left?.status === 'accepted' ||
         left?.status === 'accumulated' ||
         right?.status === 'accepted' ||
-        right?.status === 'accumulated');
-    pairs.push({ index: i, left, right, isActive, isDone });
+        right?.status === 'accumulated' ||
+        third?.status === 'accepted' ||
+        third?.status === 'accumulated');
+    rows.push({ index: i, left, right, third, isActive, isDone });
   }
-  return pairs;
+  return rows;
 });
+
+interface ParsedContainerToken {
+  wrapper: string;
+  inner: string;
+  tone: 'ok' | 'short-circuit' | 'neutral';
+}
+
+function parseContainerToken(raw: string): ParsedContainerToken {
+  const trimmed = raw.trim();
+  if (trimmed === 'Nothing') {
+    return { wrapper: 'Nothing', inner: '∅ 空值短路', tone: 'short-circuit' };
+  }
+  const justMatch = trimmed.match(/^Just\s+(.+)$/);
+  if (justMatch) {
+    return { wrapper: 'Just', inner: justMatch[1].trim(), tone: 'ok' };
+  }
+  const rightMatch = trimmed.match(/^Right\s+(.+)$/);
+  if (rightMatch) {
+    return { wrapper: 'Right', inner: rightMatch[1].trim(), tone: 'ok' };
+  }
+  const leftMatch = trimmed.match(/^Left\s+(.+)$/);
+  if (leftMatch) {
+    return { wrapper: 'Left', inner: leftMatch[1].trim(), tone: 'short-circuit' };
+  }
+  return { wrapper: 'Context', inner: trimmed, tone: 'neutral' };
+}
+
+const containerShortCircuited = computed(() => {
+  const step = activeStep.value;
+  if (!step || activeVizKind.value !== 'container') return false;
+  const detail = `${step.transformDetail ?? ''} ${step.explanation ?? ''}`;
+  if (/Nothing|Left\s|短路|跳过/.test(detail)) return true;
+  const outs = step.outputItems ?? [];
+  if (outs.some((it) => parseContainerToken(it.value).tone === 'short-circuit')) return true;
+  return false;
+});
+
+function isDenseList(items?: VizListItem[]): boolean {
+  if (!items || items.length === 0) return false;
+  if (items.length >= 6) return true;
+  return (
+    items.length >= 5 &&
+    items.some((item) => item.status === 'accepted' || item.status === 'rejected')
+  );
+}
+
+function isLongTokenValue(value: string): boolean {
+  return value.length >= 5 || value.includes(',') || value.includes('(');
+}
+
+function isSliceBoundaryAfter(items: VizListItem[] | undefined, idx: number): boolean {
+  if (!items || idx >= items.length - 1) return false;
+  const curr = items[idx]?.status;
+  const next = items[idx + 1]?.status;
+  const currKept = curr === 'accepted' || curr === 'produced';
+  const nextKept = next === 'accepted' || next === 'produced';
+  const currDrop = curr === 'rejected';
+  const nextDrop = next === 'rejected';
+  return (currKept && nextDrop) || (currDrop && nextKept);
+}
 
 function isItemActive(item: VizListItem, idx: number, step: VizStep): boolean {
   return item.status === 'active' || step.activeInputIndex === idx;
@@ -282,6 +428,11 @@ function handleReset(): void {
   setStep(0);
 }
 
+function jumpToStage(stage: CompositeStage): void {
+  stopPlayback();
+  setStep(stage.startStepIndex);
+}
+
 function selectSpeed(nextSpeed: PlaybackSpeed): void {
   speed.value = nextSpeed;
   if (isPlaying.value) {
@@ -358,6 +509,11 @@ function snapshotCurrentIds(step: VizStep | null): void {
   prevPipelineItemIds = pipeIds;
 }
 
+function getStageKey(): string {
+  const step = activeStep.value;
+  return `${step?.stageId ?? activeStageIndex.value}:${activeVizKind.value}`;
+}
+
 function runStepAnimation(): void {
   const stage = stageRef.value;
   if (!stage) return;
@@ -365,22 +521,43 @@ function runStepAnimation(): void {
   gsapCtx?.revert();
   gsapCtx = null;
 
+  const nextStageKey = getStageKey();
+  const stageChanged = lastStageKey !== '' && lastStageKey !== nextStageKey;
+  lastStageKey = nextStageKey;
+
   if (prefersReducedMotion()) {
-    snapshotCurrentIds(currentStep.value);
+    snapshotCurrentIds(activeStep.value);
     return;
   }
 
   gsapCtx = gsap.context(() => {
+    if (stageChanged) {
+      const layoutEl = stage.querySelector<HTMLElement>('.viz-layout');
+      if (layoutEl) {
+        gsap.fromTo(
+          layoutEl,
+          { opacity: 0.72, y: 5 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.24,
+            ease: 'power2.out',
+            overwrite: 'auto',
+          },
+        );
+      }
+    }
+
     const activeTokens = stage.querySelectorAll<HTMLElement>('.viz-token--active');
     if (activeTokens.length > 0) {
       gsap.fromTo(
         activeTokens,
         { scale: 0.96, y: 2, opacity: 0.85 },
         {
-          scale: 1.06,
-          y: -3,
+          scale: 1.05,
+          y: -2,
           opacity: 1,
-          duration: 0.32,
+          duration: 0.3,
           ease: 'power2.out',
           overwrite: 'auto',
         },
@@ -391,11 +568,11 @@ function runStepAnimation(): void {
     if (chambers.length > 0) {
       gsap.fromTo(
         chambers,
-        { scale: 0.96, opacity: 0.7 },
+        { scale: 0.97, opacity: 0.74 },
         {
           scale: 1,
           opacity: 1,
-          duration: 0.3,
+          duration: 0.28,
           ease: 'power2.out',
           overwrite: 'auto',
         },
@@ -406,13 +583,13 @@ function runStepAnimation(): void {
     if (transformPills.length > 0) {
       gsap.fromTo(
         transformPills,
-        { y: -4, scale: 0.94, opacity: 0 },
+        { y: -4, scale: 0.95, opacity: 0 },
         {
           y: 0,
           scale: 1,
           opacity: 1,
           duration: 0.28,
-          ease: 'back.out(1.3)',
+          ease: 'back.out(1.25)',
           overwrite: 'auto',
         },
       );
@@ -422,14 +599,14 @@ function runStepAnimation(): void {
     if (freshOutputs.length > 0) {
       gsap.fromTo(
         freshOutputs,
-        { y: -10, scale: 0.88, opacity: 0 },
+        { y: -8, scale: 0.9, opacity: 0 },
         {
           y: 0,
           scale: 1,
           opacity: 1,
-          duration: 0.38,
+          duration: 0.36,
           stagger: 0.04,
-          ease: 'back.out(1.4)',
+          ease: 'back.out(1.35)',
           overwrite: 'auto',
         },
       );
@@ -441,9 +618,9 @@ function runStepAnimation(): void {
         freshRejected,
         { y: 0, opacity: 0.82 },
         {
-          y: 6,
-          opacity: 0.35,
-          duration: 0.34,
+          y: 4,
+          opacity: 0.38,
+          duration: 0.32,
           ease: 'power2.out',
           overwrite: 'auto',
         },
@@ -454,7 +631,7 @@ function runStepAnimation(): void {
     if (accumulatorCards.length > 0) {
       gsap.fromTo(
         accumulatorCards,
-        { scale: 0.97, opacity: 0.76 },
+        { scale: 0.97, opacity: 0.78 },
         {
           scale: 1,
           opacity: 1,
@@ -515,12 +692,75 @@ function runStepAnimation(): void {
     if (activeZipPairs.length > 0) {
       gsap.fromTo(
         activeZipPairs,
-        { y: 2, scale: 0.96, opacity: 0.8 },
+        { y: 2, scale: 0.96, opacity: 0.82 },
         {
-          y: -3,
-          scale: 1.05,
+          y: -2,
+          scale: 1.04,
           opacity: 1,
-          duration: 0.32,
+          duration: 0.3,
+          ease: 'power2.out',
+          overwrite: 'auto',
+        },
+      );
+    }
+
+    const containerEmerge = stage.querySelectorAll<HTMLElement>('.viz-container-emerge');
+    if (containerEmerge.length > 0) {
+      gsap.fromTo(
+        containerEmerge,
+        { y: -6, scale: 0.94, opacity: 0 },
+        {
+          y: 0,
+          scale: 1,
+          opacity: 1,
+          duration: 0.34,
+          stagger: 0.05,
+          ease: 'back.out(1.25)',
+          overwrite: 'auto',
+        },
+      );
+    }
+
+    const redexActive = stage.querySelectorAll<HTMLElement>('.viz-redex-active');
+    if (redexActive.length > 0) {
+      gsap.fromTo(
+        redexActive,
+        { scale: 0.95, opacity: 0.72 },
+        {
+          scale: 1,
+          opacity: 1,
+          duration: 0.28,
+          ease: 'power2.out',
+          overwrite: 'auto',
+        },
+      );
+    }
+
+    const redexReplacement = stage.querySelectorAll<HTMLElement>('.viz-redex-replace-row');
+    if (redexReplacement.length > 0) {
+      gsap.fromTo(
+        redexReplacement,
+        { y: -4, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.3,
+          delay: 0.06,
+          ease: 'power2.out',
+          overwrite: 'auto',
+        },
+      );
+    }
+
+    const sliceCuts = stage.querySelectorAll<HTMLElement>('.viz-slice-cut');
+    if (sliceCuts.length > 0) {
+      gsap.fromTo(
+        sliceCuts,
+        { scaleY: 0.4, opacity: 0 },
+        {
+          scaleY: 1,
+          opacity: 1,
+          duration: 0.26,
           ease: 'power2.out',
           overwrite: 'auto',
         },
@@ -528,7 +768,7 @@ function runStepAnimation(): void {
     }
   }, stage);
 
-  snapshotCurrentIds(currentStep.value);
+  snapshotCurrentIds(activeStep.value);
 }
 
 watch(
@@ -538,6 +778,7 @@ watch(
     prevOutputIds = new Set();
     prevRejectedIds = new Set();
     prevPipelineItemIds = new Set();
+    lastStageKey = '';
     if (nextResult?.ok) {
       await nextTick();
       runStepAnimation();
@@ -554,6 +795,21 @@ watch(
     if (!props.result?.ok) return;
     await nextTick();
     runStepAnimation();
+  },
+);
+
+watch(
+  activeStageIndex,
+  async () => {
+    if (!hasCompositeStages.value) return;
+    await nextTick();
+    const track = ribbonTrackRef.value;
+    const activeChip = track?.querySelector<HTMLElement>('.ev-stage-chip.is-active');
+    activeChip?.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'nearest',
+      inline: 'nearest',
+    });
   },
 );
 
@@ -580,14 +836,14 @@ onUnmounted(() => {
       </div>
       <h3 class="ev-state-title">函数式求值可视化</h3>
       <p class="ev-state-desc">
-        点击顶部「运行」或按 <kbd>Ctrl+Enter</kbd> 启动求值可视化，逐步观看 Haskell 数据流变换。
+        点击顶部「运行」或按 <kbd>Ctrl+Enter</kbd> 启动求值可视化，逐步观看 Haskell 多阶段数据流与等式归约。
       </p>
       <div class="ev-hint-chips">
-        <span class="ev-hint-chip">map (*2) [1,2,3]</span>
+        <span class="ev-hint-chip">map (\(a,b) -&gt; a+b) (zip [1,2,3] [10,20,30])</span>
+        <span class="ev-hint-chip">sum . map (*2) . filter even $ [1..6]</span>
         <span class="ev-hint-chip">filter even [1..6]</span>
-        <span class="ev-hint-chip">foldr / foldl</span>
-        <span class="ev-hint-chip">(map (+1) . filter even)</span>
-        <span class="ev-hint-chip">take 5 [1..]</span>
+        <span class="ev-hint-chip">take 4 . reverse $ [1..6]</span>
+        <span class="ev-hint-chip">Just 5 &gt;&gt;= \x -&gt; Just (x*2)</span>
       </div>
     </div>
 
@@ -626,10 +882,70 @@ onUnmounted(() => {
         </div>
       </header>
 
+      <!-- Top Composite Stage Ribbon (多阶段数据流总览条) -->
+      <nav
+        v-if="hasCompositeStages"
+        class="ev-stage-ribbon"
+        aria-label="多阶段数据流总览条"
+      >
+        <div class="ev-ribbon-head">
+          <span class="ev-ribbon-kicker">
+            <Workflow :size="11" /> 多阶段数据流
+          </span>
+          <span class="ev-ribbon-counter">
+            Stage {{ activeStageIndex + 1 }} / {{ compositeStages.length }}
+          </span>
+        </div>
+        <div ref="ribbonTrackRef" class="ev-ribbon-track">
+          <template v-for="(stage, idx) in compositeStages" :key="stage.id">
+            <button
+              type="button"
+              class="ev-stage-chip"
+              :class="{
+                'is-active': idx === activeStageIndex,
+                'is-completed': idx < activeStageIndex,
+              }"
+              :aria-current="idx === activeStageIndex ? 'step' : undefined"
+              :title="`Stage ${idx + 1}: ${stage.label} (${stage.inputSummary} → ${stage.outputSummary})`"
+              @click="jumpToStage(stage)"
+            >
+              <div class="ev-stage-chip-top">
+                <span class="ev-stage-chip-num">S{{ idx + 1 }}</span>
+                <span class="ev-stage-chip-name">{{ stage.name || stage.label }}</span>
+                <Check
+                  v-if="idx < activeStageIndex"
+                  :size="10"
+                  class="ev-stage-chip-check"
+                />
+              </div>
+              <div class="ev-stage-chip-out">
+                → {{ stage.outputSummary }}
+              </div>
+            </button>
+            <ArrowRight
+              v-if="idx < compositeStages.length - 1"
+              :size="12"
+              class="ev-ribbon-arrow"
+              aria-hidden="true"
+            />
+          </template>
+        </div>
+      </nav>
+
       <!-- GSAP Visual Stage -->
-      <div v-if="currentStep" ref="stageRef" class="ev-stage" :data-viz-kind="vizKind">
-        <!-- 1. MAP STAGE -->
-        <div v-if="vizKind === 'map'" class="viz-layout viz-layout--lanes">
+      <div v-if="currentStep" ref="stageRef" class="ev-stage" :data-viz-kind="activeVizKind">
+        <!-- Active composite stage micro-strip -->
+        <div v-if="activeStage" class="ev-active-stage-bar">
+          <span class="ev-active-stage-badge">
+            Stage {{ activeStageIndex + 1 }} · {{ activeStage.label || activeStage.name }}
+          </span>
+          <span class="ev-active-stage-io" :title="`${activeStage.inputSummary} → ${activeStage.outputSummary}`">
+            {{ activeStage.inputSummary }} → {{ activeStage.outputSummary }}
+          </span>
+        </div>
+
+        <!-- 1. MAP / CONCATMAP STAGE -->
+        <div v-if="activeVizKind === 'map'" class="viz-layout viz-layout--lanes">
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span>输入列表 Input</span>
@@ -637,21 +953,31 @@ onUnmounted(() => {
                 {{ currentStep.inputItems.length }} 项
               </span>
             </div>
-            <div class="viz-list-shell">
+            <div
+              class="viz-list-shell"
+              :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+            >
               <span class="viz-bracket">[</span>
-              <div class="viz-token-row">
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
                 <div
                   v-for="(item, idx) in currentStep.inputItems ?? []"
                   :key="item.id"
                   class="viz-token"
                   :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
                     'viz-token--active': isItemActive(item, idx, currentStep),
                     'viz-token--accepted': !isItemActive(item, idx, currentStep) && item.status === 'accepted',
                     'viz-token--idle': !isItemActive(item, idx, currentStep) && (!item.status || item.status === 'idle'),
                   }"
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
-                  <span v-if="item.status === 'accepted' && !isItemActive(item, idx, currentStep)" class="viz-token-mark">
+                  <span
+                    v-if="item.status === 'accepted' && !isItemActive(item, idx, currentStep)"
+                    class="viz-token-mark"
+                  >
                     <Check :size="10" />
                   </span>
                 </div>
@@ -668,7 +994,9 @@ onUnmounted(() => {
 
           <div class="viz-chamber viz-chamber--map">
             <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">函数映射节点</span>
+              <span class="viz-chamber-kicker">
+                {{ isConcatMapStep ? '映射并展平节点 (concatMap)' : '函数映射节点' }}
+              </span>
               <span class="viz-op-badge">{{ currentStep.operatorLabel || 'f' }}</span>
             </div>
             <div v-if="currentStep.transformDetail" class="viz-transform-pill">
@@ -684,19 +1012,26 @@ onUnmounted(() => {
 
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>结果列表 Output</span>
+              <span>{{ isConcatMapStep ? '展平结果 Output' : '结果列表 Output' }}</span>
               <span v-if="currentStep.outputItems" class="viz-lane-count">
                 {{ currentStep.outputItems.length }} 项
               </span>
             </div>
-            <div class="viz-list-shell viz-list-shell--output">
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
               <span class="viz-bracket">[</span>
-              <div class="viz-token-row">
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
                 <div
                   v-for="(item, idx) in currentStep.outputItems ?? []"
                   :key="item.id"
                   class="viz-token viz-token--output"
                   :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
                     'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
                     'viz-token--produced': item.status === 'produced',
                   }"
@@ -711,20 +1046,27 @@ onUnmounted(() => {
         </div>
 
         <!-- 2. FILTER STAGE -->
-        <div v-else-if="vizKind === 'filter'" class="viz-layout viz-layout--lanes">
+        <div v-else-if="activeVizKind === 'filter'" class="viz-layout viz-layout--lanes">
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span>输入列表 Input</span>
               <span class="viz-lane-count">{{ currentStep.inputItems?.length ?? 0 }} 项</span>
             </div>
-            <div class="viz-list-shell">
+            <div
+              class="viz-list-shell"
+              :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+            >
               <span class="viz-bracket">[</span>
-              <div class="viz-token-row">
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
                 <div
                   v-for="(item, idx) in currentStep.inputItems ?? []"
                   :key="item.id"
                   class="viz-token"
                   :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
                     'viz-token--active': isItemActive(item, idx, currentStep),
                     'viz-token--accepted': !isItemActive(item, idx, currentStep) && item.status === 'accepted',
                     'viz-token--rejected': item.status === 'rejected',
@@ -733,10 +1075,10 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                   <span v-if="item.status === 'accepted'" class="viz-token-mark viz-token-mark--ok">
-                    <Check :size="10" />
+                    <Check :size="9" />
                   </span>
                   <span v-else-if="item.status === 'rejected'" class="viz-token-mark viz-token-mark--reject">
-                    <X :size="10" />
+                    <X :size="9" />
                   </span>
                 </div>
               </div>
@@ -791,14 +1133,21 @@ onUnmounted(() => {
               <span>通过列表 Output</span>
               <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
             </div>
-            <div class="viz-list-shell viz-list-shell--output">
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
               <span class="viz-bracket">[</span>
-              <div class="viz-token-row">
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
                 <div
                   v-for="(item, idx) in currentStep.outputItems ?? []"
                   :key="item.id"
                   class="viz-token viz-token--output"
                   :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
                     'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
                     'viz-token--produced': item.status === 'produced',
                   }"
@@ -812,8 +1161,234 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 3. FOLDR / FOLDL STAGE -->
-        <div v-else-if="vizKind === 'foldr' || vizKind === 'foldl'" class="viz-layout viz-layout--fold">
+        <!-- 3. ZIP / ZIPWITH / ZIP3 STAGE -->
+        <div
+          v-else-if="activeVizKind === 'zip' || activeVizKind === 'zipWith'"
+          class="viz-layout viz-layout--zip"
+        >
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span>
+                {{ hasTertiaryItems ? '三轨对齐配对 (A ∥ B ∥ C)' : '双输入对齐配对 (List A ∥ List B)' }}
+              </span>
+              <span class="viz-lane-count">{{ zipTuples.length }} 组</span>
+            </div>
+            <div
+              class="viz-zip-grid"
+              :class="{ 'is-dense': zipTuples.length >= 6 }"
+            >
+              <div
+                v-for="pair in zipTuples"
+                :key="pair.index"
+                class="viz-zip-pair"
+                :class="{
+                  'viz-zip-pair--active': pair.isActive,
+                  'viz-zip-pair--done': pair.isDone,
+                }"
+              >
+                <div class="viz-zip-cell">
+                  <span class="viz-zip-tag">A</span>
+                  <span class="viz-token-val">{{ pair.left?.value ?? '—' }}</span>
+                </div>
+                <span class="viz-zip-link">∥</span>
+                <div class="viz-zip-cell">
+                  <span class="viz-zip-tag">B</span>
+                  <span class="viz-token-val">{{ pair.right?.value ?? '—' }}</span>
+                </div>
+                <template v-if="hasTertiaryItems">
+                  <span class="viz-zip-link">∥</span>
+                  <div class="viz-zip-cell">
+                    <span class="viz-zip-tag">C</span>
+                    <span class="viz-token-val">{{ pair.third?.value ?? '—' }}</span>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="13" class="viz-flow-arrow" />
+          </div>
+
+          <div class="viz-chamber viz-chamber--zip">
+            <div class="viz-chamber-head">
+              <span class="viz-chamber-kicker">
+                {{
+                  activeVizKind === 'zip'
+                    ? hasTertiaryItems
+                      ? '三元组打包汇合'
+                      : '二元组打包汇合'
+                    : '二元算子汇合'
+                }}
+              </span>
+              <span class="viz-op-badge">
+                {{
+                  currentStep.operatorLabel ||
+                    (activeVizKind === 'zip' ? (hasTertiaryItems ? '(a, b, c)' : '(a, b)') : 'f')
+                }}
+              </span>
+            </div>
+            <div v-if="currentStep.transformDetail" class="viz-transform-pill">
+              {{ currentStep.transformDetail }}
+            </div>
+            <div v-else class="viz-chamber-muted">{{ currentStep.title }}</div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="13" class="viz-flow-arrow" />
+          </div>
+
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span>结果列表 Output</span>
+              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
+            </div>
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
+              <span class="viz-bracket">[</span>
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
+                <div
+                  v-for="(item, idx) in currentStep.outputItems ?? []"
+                  :key="item.id"
+                  class="viz-token viz-token--output"
+                  :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
+                    'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
+                    'viz-token--produced': item.status === 'produced',
+                  }"
+                >
+                  <span class="viz-token-val">{{ item.value }}</span>
+                </div>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">待汇合…</span>
+              </div>
+              <span class="viz-bracket">]</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. SLICE STAGE (take, drop, takeWhile, dropWhile, span, break, splitAt, head, tail, init, last) -->
+        <div v-else-if="activeVizKind === 'slice'" class="viz-layout viz-layout--lanes">
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span class="viz-lane-label-icon">
+                <Scissors :size="12" /> 序列窗口与切分边界
+              </span>
+              <span class="viz-lane-count">{{ currentStep.inputItems?.length ?? 0 }} 项</span>
+            </div>
+            <div
+              class="viz-list-shell"
+              :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+            >
+              <span class="viz-bracket">[</span>
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
+                <template v-for="(item, idx) in currentStep.inputItems ?? []" :key="item.id">
+                  <div
+                    class="viz-token"
+                    :class="{
+                      'viz-token--wide': isLongTokenValue(item.value),
+                      'viz-token--active': isItemActive(item, idx, currentStep),
+                      'viz-token--accepted': !isItemActive(item, idx, currentStep) && item.status === 'accepted',
+                      'viz-token--rejected': item.status === 'rejected',
+                      'viz-token--fresh-rejected': isFreshRejected(item),
+                    }"
+                  >
+                    <span class="viz-token-val">{{ item.value }}</span>
+                    <span v-if="item.status === 'accepted'" class="viz-token-mark viz-token-mark--ok">
+                      <Check :size="9" />
+                    </span>
+                    <span v-else-if="item.status === 'rejected'" class="viz-token-mark viz-token-mark--reject">
+                      <X :size="9" />
+                    </span>
+                  </div>
+                  <span
+                    v-if="isSliceBoundaryAfter(currentStep.inputItems, idx)"
+                    class="viz-slice-cut"
+                    title="切片边界"
+                    aria-hidden="true"
+                  />
+                </template>
+                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">空序列</span>
+              </div>
+              <span class="viz-bracket">]</span>
+            </div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="13" class="viz-flow-arrow" />
+          </div>
+
+          <div
+            class="viz-chamber viz-chamber--slice"
+            :class="{
+              'viz-chamber--pass': predicateVerdict === 'pass',
+              'viz-chamber--reject': predicateVerdict === 'reject',
+            }"
+          >
+            <div class="viz-chamber-head">
+              <span class="viz-chamber-kicker">
+                <Scissors :size="11" /> 窗口切片算子
+              </span>
+              <span class="viz-op-badge">{{ currentStep.operatorLabel || 'slice' }}</span>
+            </div>
+            <div class="viz-verdict-row">
+              <span v-if="currentStep.transformDetail" class="viz-transform-pill">
+                {{ currentStep.transformDetail }}
+              </span>
+              <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
+            </div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="13" class="viz-flow-arrow" />
+          </div>
+
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span>切片结果 Output</span>
+              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
+            </div>
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
+              <span class="viz-bracket">[</span>
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
+                <div
+                  v-for="(item, idx) in currentStep.outputItems ?? []"
+                  :key="item.id"
+                  class="viz-token viz-token--output"
+                  :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
+                    'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
+                    'viz-token--produced': item.status === 'produced',
+                  }"
+                >
+                  <span class="viz-token-val">{{ item.value }}</span>
+                </div>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">待截取…</span>
+              </div>
+              <span class="viz-bracket">]</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. FOLDR / FOLDL / SCAN / AGGREGATE STAGE -->
+        <div v-else-if="activeVizKind === 'foldr' || activeVizKind === 'foldl'" class="viz-layout viz-layout--fold">
           <div class="viz-fold-banner" :class="`viz-fold-banner--${foldVariant}`">
             <span class="viz-fold-dir-pill">
               <ArrowLeft v-if="foldVariant === 'foldr'" :size="12" />
@@ -832,14 +1407,21 @@ onUnmounted(() => {
                 {{ foldVariant === 'foldr' ? '从右端基值回代' : '从左端依次折叠' }}
               </span>
             </div>
-            <div class="viz-list-shell">
+            <div
+              class="viz-list-shell"
+              :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+            >
               <span class="viz-bracket">[</span>
-              <div class="viz-token-row">
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
                 <div
                   v-for="(item, idx) in currentStep.inputItems"
                   :key="item.id"
                   class="viz-token"
                   :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
                     'viz-token--active': isItemActive(item, idx, currentStep),
                     'viz-token--accumulated': !isItemActive(item, idx, currentStep) && (item.status === 'accumulated' || item.status === 'accepted'),
                     'viz-token--thunk': item.status === 'thunk',
@@ -886,10 +1468,273 @@ onUnmounted(() => {
             </div>
             <div class="viz-transform-pill">{{ currentStep.transformDetail }}</div>
           </div>
+
+          <!-- Optional Output Lane for scanl / scanr -->
+          <div v-if="currentStep.outputItems?.length" class="viz-lane">
+            <div class="viz-lane-label">
+              <span>{{ isScanFold ? '扫描输出流 Scan Output' : '归约输出 Output' }}</span>
+              <span class="viz-lane-count">{{ currentStep.outputItems.length }} 项</span>
+            </div>
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
+              <span class="viz-bracket">[</span>
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
+                <div
+                  v-for="(item, idx) in currentStep.outputItems"
+                  :key="item.id"
+                  class="viz-token viz-token--output"
+                  :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
+                    'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
+                    'viz-token--produced': item.status === 'produced',
+                  }"
+                >
+                  <span class="viz-token-val">{{ item.value }}</span>
+                </div>
+              </div>
+              <span class="viz-bracket">]</span>
+            </div>
+          </div>
         </div>
 
-        <!-- 4. PIPELINE STAGE -->
-        <div v-else-if="vizKind === 'pipeline'" class="viz-layout viz-layout--pipeline">
+        <!-- 6. REORDER STAGE (reverse, sort, nub, intersperse, concat, ++) -->
+        <div v-else-if="activeVizKind === 'reorder'" class="viz-layout viz-layout--lanes">
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span class="viz-lane-label-icon">
+                <ArrowUpDown :size="12" />
+                {{ currentStep.secondaryItems?.length ? '输入序列 (List A ++ List B)' : '原始序列 Input' }}
+              </span>
+              <span class="viz-lane-count">
+                {{ (currentStep.inputItems?.length ?? 0) + (currentStep.secondaryItems?.length ?? 0) }} 项
+              </span>
+            </div>
+            <div
+              class="viz-list-shell"
+              :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+            >
+              <span class="viz-bracket">[</span>
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
+                <div
+                  v-for="(item, idx) in currentStep.inputItems ?? []"
+                  :key="item.id"
+                  class="viz-token"
+                  :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
+                    'viz-token--active': isItemActive(item, idx, currentStep),
+                    'viz-token--accepted': !isItemActive(item, idx, currentStep) && item.status === 'accepted',
+                    'viz-token--rejected': item.status === 'rejected',
+                    'viz-token--fresh-rejected': isFreshRejected(item),
+                  }"
+                >
+                  <span class="viz-token-val">{{ item.value }}</span>
+                  <span v-if="item.status === 'rejected'" class="viz-token-mark viz-token-mark--reject">
+                    <X :size="9" />
+                  </span>
+                </div>
+                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">空列表</span>
+              </div>
+              <span class="viz-bracket">]</span>
+            </div>
+
+            <div
+              v-if="currentStep.secondaryItems?.length"
+              class="viz-secondary-merge"
+            >
+              <span class="viz-merge-op">++</span>
+              <div
+                class="viz-list-shell viz-list-shell--compact"
+                :class="{ 'is-dense': isDenseList(currentStep.secondaryItems) }"
+              >
+                <span class="viz-bracket">[</span>
+                <div
+                  class="viz-token-row"
+                  :class="{ 'is-dense': isDenseList(currentStep.secondaryItems) }"
+                >
+                  <div
+                    v-for="item in currentStep.secondaryItems"
+                    :key="item.id"
+                    class="viz-token viz-token--sm"
+                    :class="{
+                      'viz-token--wide': isLongTokenValue(item.value),
+                      'viz-token--active': item.status === 'active',
+                      'viz-token--accepted': item.status === 'accepted',
+                    }"
+                  >
+                    <span class="viz-token-val">{{ item.value }}</span>
+                  </div>
+                </div>
+                <span class="viz-bracket">]</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="13" class="viz-flow-arrow" />
+          </div>
+
+          <div class="viz-chamber viz-chamber--reorder">
+            <div class="viz-chamber-head">
+              <span class="viz-chamber-kicker">
+                <ArrowUpDown :size="11" /> 序列重排 / 合并节点
+              </span>
+              <span class="viz-op-badge">{{ currentStep.operatorLabel || 'reorder' }}</span>
+            </div>
+            <div v-if="currentStep.transformDetail" class="viz-transform-pill">
+              {{ currentStep.transformDetail }}
+            </div>
+            <div v-else class="viz-chamber-muted">{{ currentStep.title }}</div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="13" class="viz-flow-arrow" />
+          </div>
+
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span>重排结果 Output</span>
+              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
+            </div>
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
+              <span class="viz-bracket">[</span>
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
+                <div
+                  v-for="(item, idx) in currentStep.outputItems ?? []"
+                  :key="item.id"
+                  class="viz-token viz-token--output"
+                  :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
+                    'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
+                    'viz-token--produced': item.status === 'produced',
+                  }"
+                >
+                  <span class="viz-token-val">{{ item.value }}</span>
+                </div>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">重排中…</span>
+              </div>
+              <span class="viz-bracket">]</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 7. CONTAINER STAGE (Maybe, Either, >>=, <*>, fmap) -->
+        <div v-else-if="activeVizKind === 'container'" class="viz-layout viz-layout--container">
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span class="viz-lane-label-icon">
+                <Box :size="12" /> 输入容器上下文 (Context Box)
+              </span>
+            </div>
+            <div class="viz-context-row">
+              <template v-if="currentStep.inputItems?.length">
+                <div
+                  v-for="item in currentStep.inputItems"
+                  :key="item.id"
+                  class="viz-context-box"
+                  :class="[
+                    `viz-context-box--${parseContainerToken(item.value).tone}`,
+                    { 'viz-token--active': item.status === 'active' },
+                  ]"
+                >
+                  <span class="viz-context-tag">{{ parseContainerToken(item.value).wrapper }}</span>
+                  <span class="viz-context-inner">{{ parseContainerToken(item.value).inner }}</span>
+                </div>
+              </template>
+              <template v-if="currentStep.secondaryItems?.length">
+                <span class="viz-merge-op">×</span>
+                <div
+                  v-for="item in currentStep.secondaryItems"
+                  :key="item.id"
+                  class="viz-context-box"
+                  :class="`viz-context-box--${parseContainerToken(item.value).tone}`"
+                >
+                  <span class="viz-context-tag">{{ parseContainerToken(item.value).wrapper }}</span>
+                  <span class="viz-context-inner">{{ parseContainerToken(item.value).inner }}</span>
+                </div>
+              </template>
+              <div
+                v-if="!(currentStep.inputItems?.length) && !(currentStep.secondaryItems?.length)"
+                class="viz-context-box viz-context-box--neutral"
+              >
+                <span class="viz-context-tag">Context</span>
+                <span class="viz-context-inner">{{ currentStep.expression }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="13" class="viz-flow-arrow" />
+          </div>
+
+          <div
+            class="viz-chamber viz-chamber--container"
+            :class="{ 'viz-chamber--reject': containerShortCircuited }"
+          >
+            <div class="viz-chamber-head">
+              <span class="viz-chamber-kicker">
+                <Box :size="11" /> 上下文解包 / 映射舱
+              </span>
+              <span class="viz-op-badge">{{ currentStep.operatorLabel || '>>=' }}</span>
+            </div>
+            <div class="viz-verdict-row">
+              <span v-if="currentStep.transformDetail" class="viz-transform-pill">
+                {{ currentStep.transformDetail }}
+              </span>
+              <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
+              <span
+                v-if="containerShortCircuited"
+                class="viz-verdict-badge viz-verdict-badge--reject"
+              >
+                短路透传
+              </span>
+            </div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="13" class="viz-flow-arrow" />
+          </div>
+
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span>输出容器上下文 Output</span>
+            </div>
+            <div class="viz-context-row">
+              <template v-if="currentStep.outputItems?.length">
+                <div
+                  v-for="item in currentStep.outputItems"
+                  :key="item.id"
+                  class="viz-context-box viz-context-box--output viz-container-emerge"
+                  :class="`viz-context-box--${parseContainerToken(item.value).tone}`"
+                >
+                  <span class="viz-context-tag">{{ parseContainerToken(item.value).wrapper }}</span>
+                  <span class="viz-context-inner">{{ parseContainerToken(item.value).inner }}</span>
+                </div>
+              </template>
+              <span v-else class="viz-empty-list">等待上下文计算…</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 8. PIPELINE STAGE -->
+        <div v-else-if="activeVizKind === 'pipeline'" class="viz-layout viz-layout--pipeline">
           <template v-if="currentStep.pipelineStages?.length">
             <div
               v-for="(stage, sIdx) in currentStep.pipelineStages"
@@ -905,14 +1750,21 @@ onUnmounted(() => {
                   <span class="viz-stage-label">{{ stage.label }}</span>
                   <span v-if="stage.active" class="viz-stage-active-dot">当前阶段</span>
                 </div>
-                <div class="viz-list-shell viz-list-shell--compact">
+                <div
+                  class="viz-list-shell viz-list-shell--compact"
+                  :class="{ 'is-dense': isDenseList(stage.items) }"
+                >
                   <span class="viz-bracket">[</span>
-                  <div class="viz-token-row">
+                  <div
+                    class="viz-token-row"
+                    :class="{ 'is-dense': isDenseList(stage.items) }"
+                  >
                     <div
                       v-for="item in stage.items"
                       :key="item.id"
                       class="viz-token viz-token--sm"
                       :class="{
+                        'viz-token--wide': isLongTokenValue(item.value),
                         'viz-token--active': item.status === 'active',
                         'viz-token--accepted': item.status === 'accepted',
                         'viz-token--rejected': item.status === 'rejected',
@@ -939,14 +1791,23 @@ onUnmounted(() => {
           <template v-else>
             <div v-if="currentStep.inputItems?.length" class="viz-lane">
               <div class="viz-lane-label"><span>输入列表</span></div>
-              <div class="viz-list-shell viz-list-shell--compact">
+              <div
+                class="viz-list-shell viz-list-shell--compact"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
                 <span class="viz-bracket">[</span>
-                <div class="viz-token-row">
+                <div
+                  class="viz-token-row"
+                  :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+                >
                   <div
                     v-for="(item, idx) in currentStep.inputItems"
                     :key="item.id"
                     class="viz-token viz-token--sm"
-                    :class="{ 'viz-token--active': isItemActive(item, idx, currentStep) }"
+                    :class="{
+                      'viz-token--wide': isLongTokenValue(item.value),
+                      'viz-token--active': isItemActive(item, idx, currentStep),
+                    }"
                   >
                     <span class="viz-token-val">{{ item.value }}</span>
                   </div>
@@ -956,14 +1817,21 @@ onUnmounted(() => {
             </div>
             <div v-if="currentStep.outputItems?.length" class="viz-lane">
               <div class="viz-lane-label"><span>阶段输出</span></div>
-              <div class="viz-list-shell viz-list-shell--compact viz-list-shell--output">
+              <div
+                class="viz-list-shell viz-list-shell--compact viz-list-shell--output"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
                 <span class="viz-bracket">[</span>
-                <div class="viz-token-row">
+                <div
+                  class="viz-token-row"
+                  :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+                >
                   <div
                     v-for="(item, idx) in currentStep.outputItems"
                     :key="item.id"
                     class="viz-token viz-token--sm viz-token--output"
                     :class="{
+                      'viz-token--wide': isLongTokenValue(item.value),
                       'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
                     }"
                   >
@@ -982,104 +1850,35 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 5. ZIPWITH STAGE -->
-        <div v-else-if="vizKind === 'zipWith'" class="viz-layout viz-layout--zip">
-          <div class="viz-lane">
-            <div class="viz-lane-label">
-              <span>双输入对齐配对 (List A ∥ List B)</span>
-              <span class="viz-lane-count">{{ zipPairs.length }} 对</span>
-            </div>
-            <div class="viz-zip-grid">
-              <div
-                v-for="pair in zipPairs"
-                :key="pair.index"
-                class="viz-zip-pair"
-                :class="{
-                  'viz-zip-pair--active': pair.isActive,
-                  'viz-zip-pair--done': pair.isDone,
-                }"
-              >
-                <div class="viz-zip-cell">
-                  <span class="viz-zip-tag">A</span>
-                  <span class="viz-token-val">{{ pair.left?.value ?? '—' }}</span>
-                </div>
-                <span class="viz-zip-link">∥</span>
-                <div class="viz-zip-cell">
-                  <span class="viz-zip-tag">B</span>
-                  <span class="viz-token-val">{{ pair.right?.value ?? '—' }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="viz-flow-connector">
-            <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
-          </div>
-
-          <div class="viz-chamber viz-chamber--zip">
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">二元算子汇合</span>
-              <span class="viz-op-badge">{{ currentStep.operatorLabel || 'f' }}</span>
-            </div>
-            <div v-if="currentStep.transformDetail" class="viz-transform-pill">
-              {{ currentStep.transformDetail }}
-            </div>
-          </div>
-
-          <div class="viz-flow-connector">
-            <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
-          </div>
-
-          <div class="viz-lane">
-            <div class="viz-lane-label">
-              <span>结果列表 Output</span>
-              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
-            </div>
-            <div class="viz-list-shell viz-list-shell--output">
-              <span class="viz-bracket">[</span>
-              <div class="viz-token-row">
-                <div
-                  v-for="(item, idx) in currentStep.outputItems ?? []"
-                  :key="item.id"
-                  class="viz-token viz-token--output"
-                  :class="{
-                    'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
-                    'viz-token--produced': item.status === 'produced',
-                  }"
-                >
-                  <span class="viz-token-val">{{ item.value }}</span>
-                </div>
-                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">待汇合…</span>
-              </div>
-              <span class="viz-bracket">]</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 6. COMPREHENSION & TAKE-LAZY STAGE -->
+        <!-- 9. COMPREHENSION & TAKE-LAZY STAGE -->
         <div
-          v-else-if="vizKind === 'comprehension' || vizKind === 'take-lazy'"
+          v-else-if="activeVizKind === 'comprehension' || activeVizKind === 'take-lazy'"
           class="viz-layout viz-layout--lanes"
         >
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span class="viz-lane-label-icon">
-                <InfinityIcon v-if="vizKind === 'take-lazy'" :size="12" />
+                <InfinityIcon v-if="activeVizKind === 'take-lazy'" :size="12" />
                 <Layers v-else :size="12" />
-                {{ vizKind === 'take-lazy' ? '惰性生成器流 (Thunk Tail)' : '生成器数据源 (Generator)' }}
+                {{ activeVizKind === 'take-lazy' ? '惰性生成器流 (Thunk Tail)' : '生成器数据源 (Generator)' }}
               </span>
               <span class="viz-lane-count">{{ currentStep.inputItems?.length ?? 0 }} 节点</span>
             </div>
-            <div class="viz-list-shell">
+            <div
+              class="viz-list-shell"
+              :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+            >
               <span class="viz-bracket">[</span>
-              <div class="viz-token-row">
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
                 <div
                   v-for="(item, idx) in currentStep.inputItems ?? []"
                   :key="item.id"
                   class="viz-token"
                   :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
                     'viz-token--active': isItemActive(item, idx, currentStep),
                     'viz-token--accepted': !isItemActive(item, idx, currentStep) && item.status === 'accepted',
                     'viz-token--rejected': item.status === 'rejected',
@@ -1110,7 +1909,7 @@ onUnmounted(() => {
           >
             <div class="viz-chamber-head">
               <span class="viz-chamber-kicker">
-                {{ vizKind === 'take-lazy' ? '按需提取门控 (Demand)' : '守卫与投影 (Guard & Output)' }}
+                {{ activeVizKind === 'take-lazy' ? '按需提取门控 (Demand)' : '守卫与投影 (Guard & Output)' }}
               </span>
               <span v-if="currentStep.operatorLabel" class="viz-op-badge">
                 {{ currentStep.operatorLabel }}
@@ -1131,14 +1930,21 @@ onUnmounted(() => {
               <span>输出流 (Materialized Output)</span>
               <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
             </div>
-            <div class="viz-list-shell viz-list-shell--output">
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
               <span class="viz-bracket">[</span>
-              <div class="viz-token-row">
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
                 <div
                   v-for="(item, idx) in currentStep.outputItems ?? []"
                   :key="item.id"
                   class="viz-token viz-token--output"
                   :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
                     'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
                     'viz-token--produced': item.status === 'produced',
                   }"
@@ -1152,8 +1958,8 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 7. RECURSION CALL STACK STAGE -->
-        <div v-else-if="vizKind === 'recursion'" class="viz-layout viz-layout--recursion">
+        <!-- 10. RECURSION CALL STACK STAGE -->
+        <div v-else-if="activeVizKind === 'recursion'" class="viz-layout viz-layout--recursion">
           <div class="viz-lane-label">
             <span class="viz-lane-label-icon">
               <GitBranch :size="12" /> 等式调用栈 (Call Stack)
@@ -1193,9 +1999,31 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 8. GENERIC REDUCTION STAGE -->
+        <!-- 11. GENERIC UNIVERSAL REDEX REDUCTION STAGE -->
         <div v-else class="viz-layout viz-layout--generic">
-          <div class="viz-chamber viz-chamber--generic">
+          <div v-if="currentStep.redex" class="viz-redex-card">
+            <div class="viz-chamber-head">
+              <span class="viz-chamber-kicker">
+                {{ currentStep.title || '等式归约 Redex' }}
+              </span>
+              <span v-if="currentStep.operatorLabel" class="viz-op-badge">
+                {{ currentStep.operatorLabel }}
+              </span>
+            </div>
+
+            <div class="viz-redex-line">
+              <span v-if="currentStep.redex.before" class="viz-redex-ctx">{{ currentStep.redex.before }}</span>
+              <mark class="viz-redex-active">{{ currentStep.redex.active }}</mark>
+              <span v-if="currentStep.redex.after" class="viz-redex-ctx">{{ currentStep.redex.after }}</span>
+            </div>
+
+            <div v-if="currentStep.redex.replacement !== undefined" class="viz-redex-replace-row">
+              <span class="viz-redex-arrow">⇒</span>
+              <span class="viz-redex-replacement">{{ currentStep.redex.replacement }}</span>
+            </div>
+          </div>
+
+          <div v-else class="viz-chamber viz-chamber--generic">
             <div class="viz-chamber-head">
               <span class="viz-chamber-kicker">{{ currentStep.title || '等式归约步骤' }}</span>
               <span v-if="currentStep.operatorLabel" class="viz-op-badge">
@@ -1208,18 +2036,63 @@ onUnmounted(() => {
             <div v-else class="viz-generic-expr">{{ currentStep.expression }}</div>
           </div>
 
+          <div
+            v-if="currentStep.redex && currentStep.transformDetail && currentStep.transformDetail !== currentStep.redex.replacement"
+            class="viz-chamber viz-chamber--inline"
+          >
+            <span class="viz-chamber-kicker">代换细节</span>
+            <span class="viz-transform-pill">{{ currentStep.transformDetail }}</span>
+          </div>
+
+          <div v-if="currentStep.inputItems?.length" class="viz-lane">
+            <div class="viz-lane-label">
+              <span>输入项 Input</span>
+              <span class="viz-lane-count">{{ currentStep.inputItems.length }} 项</span>
+            </div>
+            <div
+              class="viz-list-shell viz-list-shell--compact"
+              :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+            >
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
+                <div
+                  v-for="(item, idx) in currentStep.inputItems"
+                  :key="item.id"
+                  class="viz-token viz-token--sm"
+                  :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
+                    'viz-token--active': isItemActive(item, idx, currentStep),
+                  }"
+                >
+                  <span class="viz-token-val">{{ item.value }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div v-if="currentStep.outputItems?.length" class="viz-lane">
             <div class="viz-lane-label">
-              <span>当前值</span>
+              <span>当前值 Output</span>
+              <span class="viz-lane-count">{{ currentStep.outputItems.length }} 项</span>
             </div>
-            <div class="viz-list-shell viz-list-shell--output">
-              <div class="viz-token-row">
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
                 <div
                   v-for="(item, idx) in currentStep.outputItems"
                   :key="item.id"
                   class="viz-token viz-token--output"
                   :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
                     'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
+                    'viz-token--produced': item.status === 'produced',
                   }"
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
@@ -1446,8 +2319,12 @@ onUnmounted(() => {
   border: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   color: var(--ink-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ev-error-preview {
@@ -1480,7 +2357,7 @@ onUnmounted(() => {
 .ev-shell {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.6rem;
   min-width: 0;
 }
 
@@ -1520,7 +2397,7 @@ onUnmounted(() => {
 
 .ev-title {
   margin: 0;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 650;
   color: var(--ink-primary);
   line-height: 1.3;
@@ -1531,7 +2408,7 @@ onUnmounted(() => {
 
 .ev-subtitle {
   margin: 0.1rem 0 0;
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   color: var(--ink-muted);
   line-height: 1.35;
   overflow: hidden;
@@ -1552,17 +2429,198 @@ onUnmounted(() => {
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   color: var(--ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* ---------- Top Composite Stage Ribbon (多阶段数据流总览条) ---------- */
+.ev-stage-ribbon {
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+  padding: 0.48rem 0.56rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.ev-ribbon-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ev-ribbon-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-size: 0.68rem;
+  font-weight: 650;
+  color: var(--ink-secondary);
+  letter-spacing: 0.01em;
+}
+
+.ev-ribbon-counter {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.ev-ribbon-track {
+  display: flex;
+  align-items: center;
+  gap: 0.26rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+  min-width: 0;
+  max-width: 100%;
+  scrollbar-width: thin;
+}
+
+.ev-stage-chip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.14rem;
+  min-width: 84px;
+  max-width: 142px;
+  padding: 0.3rem 0.46rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.ev-stage-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.ev-stage-chip.is-completed {
+  border-color: rgba(38, 106, 74, 0.3);
+  background: var(--semantic-ok-soft);
+}
+
+.ev-stage-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 2px 8px -5px var(--accent);
+}
+
+.ev-stage-chip-top {
+  display: flex;
+  align-items: center;
+  gap: 0.24rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.ev-stage-chip-num {
+  flex-shrink: 0;
+  padding: 0.04rem 0.26rem;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.61rem;
+  font-weight: 700;
+}
+
+.ev-stage-chip.is-active .ev-stage-chip-num {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.ev-stage-chip.is-completed .ev-stage-chip-num {
+  background: var(--semantic-ok);
+  color: var(--accent-contrast);
+}
+
+.ev-stage-chip-name {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-stage-chip-check {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--semantic-ok);
+}
+
+.ev-stage-chip-out {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-stage-chip.is-active .ev-stage-chip-out {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ev-ribbon-arrow {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+  opacity: 0.75;
+}
+
+/* ---------- Active Composite Stage Banner Inside Canvas ---------- */
+.ev-active-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.42rem;
+  border-bottom: 1px dashed var(--border-subtle);
+  min-width: 0;
+}
+
+.ev-active-stage-badge {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.ev-active-stage-io {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 /* ---------- Visual Stage Surface ---------- */
 .ev-stage {
   position: relative;
-  padding: 0.78rem 0.82rem;
+  padding: 0.72rem 0.76rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -1574,14 +2632,15 @@ onUnmounted(() => {
 .viz-layout {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.44rem;
   min-width: 0;
+  will-change: transform, opacity;
 }
 
 .viz-lane {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.28rem;
   min-width: 0;
 }
 
@@ -1610,18 +2669,24 @@ onUnmounted(() => {
 .viz-list-shell {
   display: flex;
   align-items: center;
-  gap: 0.32rem;
-  padding: 0.46rem 0.55rem;
+  gap: 0.28rem;
+  padding: 0.42rem 0.5rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
-  min-height: 40px;
+  min-height: 38px;
   min-width: 0;
 }
 
-.viz-list-shell--compact {
-  padding: 0.34rem 0.46rem;
+.viz-list-shell.is-dense {
+  gap: 0.18rem;
+  padding: 0.34rem 0.36rem;
   min-height: 34px;
+}
+
+.viz-list-shell--compact {
+  padding: 0.32rem 0.42rem;
+  min-height: 32px;
 }
 
 .viz-list-shell--output {
@@ -1632,19 +2697,27 @@ onUnmounted(() => {
 .viz-bracket {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--ink-muted);
   user-select: none;
+}
+
+.viz-list-shell.is-dense .viz-bracket {
+  font-size: 0.8rem;
 }
 
 .viz-token-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.34rem;
+  gap: 0.32rem;
   min-width: 0;
   flex: 1;
+}
+
+.viz-token-row.is-dense {
+  gap: 4px;
 }
 
 .viz-empty-list {
@@ -1657,14 +2730,15 @@ onUnmounted(() => {
 .viz-token {
   display: inline-flex;
   align-items: center;
-  gap: 0.24rem;
-  padding: 0.2rem 0.5rem;
+  justify-content: center;
+  gap: 0.22rem;
+  padding: 0.2rem 0.46rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--ink-primary);
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.77rem;
   font-weight: 550;
   line-height: 1.25;
   will-change: transform, opacity;
@@ -1672,9 +2746,26 @@ onUnmounted(() => {
   word-break: break-word;
 }
 
+.viz-token-row.is-dense .viz-token {
+  min-width: 24px;
+  padding: 0.16rem 0.32rem;
+  gap: 0.14rem;
+  font-size: 0.74rem;
+}
+
+.viz-token--wide {
+  font-size: 0.72rem;
+  padding: 0.18rem 0.4rem;
+}
+
+.viz-token-row.is-dense .viz-token--wide {
+  font-size: 0.7rem;
+  padding: 0.15rem 0.34rem;
+}
+
 .viz-token--sm {
-  padding: 0.14rem 0.42rem;
-  font-size: 0.73rem;
+  padding: 0.14rem 0.38rem;
+  font-size: 0.72rem;
 }
 
 .viz-token--active {
@@ -1704,7 +2795,7 @@ onUnmounted(() => {
   color: var(--ink-muted);
   text-decoration: line-through;
   opacity: 0.38;
-  transform: translateY(4px);
+  transform: translateY(3px);
 }
 
 .viz-token--output {
@@ -1731,11 +2822,17 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
+  flex-shrink: 0;
+}
+
+.viz-token-row.is-dense .viz-token-mark {
+  width: 11px;
+  height: 11px;
 }
 
 .viz-token-mark--ok {
@@ -1746,6 +2843,17 @@ onUnmounted(() => {
 .viz-token-mark--reject {
   background: var(--semantic-error-soft);
   color: var(--semantic-error);
+}
+
+.viz-slice-cut {
+  display: inline-block;
+  width: 2px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--accent);
+  margin: 0 1px;
+  flex-shrink: 0;
+  will-change: transform, opacity;
 }
 
 .viz-thunk-tag,
@@ -1790,7 +2898,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0.34rem;
-  padding: 0.56rem 0.68rem;
+  padding: 0.54rem 0.66rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--accent-border);
   background: var(--bg-elevated);
@@ -1841,7 +2949,7 @@ onUnmounted(() => {
   background: var(--bg-code);
   color: var(--ink-code);
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 600;
   max-width: 100%;
   overflow: hidden;
@@ -1853,20 +2961,20 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  padding: 0.22rem 0.54rem;
+  padding: 0.22rem 0.52rem;
   border-radius: 5px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--ink-primary);
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
   word-break: break-word;
   max-width: 100%;
 }
 
 .viz-chamber-muted {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--ink-secondary);
 }
 
@@ -1896,6 +3004,97 @@ onUnmounted(() => {
 .viz-verdict-badge--reject {
   background: var(--semantic-error);
   color: #fcfbf8;
+}
+
+/* ---------- Reorder Secondary Merge ---------- */
+.viz-secondary-merge {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.viz-secondary-merge .viz-list-shell {
+  flex: 1;
+}
+
+.viz-merge-op {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* ---------- Container Context Boxes ---------- */
+.viz-context-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.45rem 0.52rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.viz-context-box {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  max-width: 100%;
+  will-change: transform, opacity;
+}
+
+.viz-context-box--ok {
+  border-color: var(--accent-border);
+}
+
+.viz-context-box--short-circuit {
+  border-style: dashed;
+  border-color: var(--semantic-warn-border);
+  background: var(--semantic-warn-soft);
+}
+
+.viz-context-box--output {
+  box-shadow: 0 3px 10px -6px var(--accent);
+}
+
+.viz-context-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.46rem;
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-weight: 700;
+  font-size: 0.71rem;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.viz-context-box--ok .viz-context-tag {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-right-color: transparent;
+}
+
+.viz-context-box--short-circuit .viz-context-tag {
+  background: var(--semantic-warn);
+  color: #fcfbf8;
+  border-right-color: transparent;
+}
+
+.viz-context-inner {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.54rem;
+  color: var(--ink-primary);
+  font-weight: 600;
+  word-break: break-word;
 }
 
 /* ---------- Fold Layout ---------- */
@@ -1932,7 +3131,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0.28rem;
-  padding: 0.58rem 0.68rem;
+  padding: 0.56rem 0.66rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-canvas);
@@ -1981,7 +3180,7 @@ onUnmounted(() => {
 
 .viz-acc-value {
   font-family: var(--font-mono);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 700;
   color: var(--ink-primary);
   word-break: break-word;
@@ -1993,7 +3192,7 @@ onUnmounted(() => {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   color: var(--ink-secondary);
   word-break: break-all;
 }
@@ -2061,15 +3260,20 @@ onUnmounted(() => {
   color: var(--accent);
 }
 
-/* ---------- ZipWith Layout ---------- */
+/* ---------- Zip / ZipWith / Zip3 Layout ---------- */
 .viz-zip-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  padding: 0.46rem 0.52rem;
+  gap: 0.38rem;
+  padding: 0.44rem 0.48rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
+}
+
+.viz-zip-grid.is-dense {
+  gap: 4px;
+  padding: 0.36rem 0.38rem;
 }
 
 .viz-zip-pair {
@@ -2077,12 +3281,17 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   gap: 0.14rem;
-  padding: 0.3rem 0.44rem;
+  padding: 0.28rem 0.42rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
-  min-width: 48px;
+  min-width: 44px;
   will-change: transform, opacity;
+}
+
+.viz-zip-grid.is-dense .viz-zip-pair {
+  min-width: 38px;
+  padding: 0.22rem 0.32rem;
 }
 
 .viz-zip-pair--active {
@@ -2099,20 +3308,20 @@ onUnmounted(() => {
 .viz-zip-cell {
   display: inline-flex;
   align-items: center;
-  gap: 0.24rem;
+  gap: 0.22rem;
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
 .viz-zip-tag {
-  font-size: 0.6rem;
+  font-size: 0.59rem;
   font-weight: 700;
   color: var(--ink-muted);
 }
 
 .viz-zip-link {
-  font-size: 0.65rem;
+  font-size: 0.64rem;
   line-height: 1;
   color: var(--accent);
 }
@@ -2210,7 +3419,75 @@ onUnmounted(() => {
   color: var(--ink-muted);
 }
 
-/* ---------- Generic Layout ---------- */
+/* ---------- Generic Universal Redex Reduction Card ---------- */
+.viz-redex-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.44rem;
+  padding: 0.58rem 0.66rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-border);
+  background: var(--bg-canvas);
+  min-width: 0;
+}
+
+.viz-redex-line {
+  padding: 0.42rem 0.52rem;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+.viz-redex-ctx {
+  color: var(--ink-secondary);
+}
+
+.viz-redex-active {
+  display: inline-block;
+  padding: 0.04rem 0.34rem;
+  margin: 0 0.08rem;
+  border-radius: 4px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  will-change: transform, opacity;
+}
+
+.viz-redex-replace-row {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex-wrap: wrap;
+  will-change: transform, opacity;
+}
+
+.viz-redex-arrow {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.viz-redex-replacement {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.5rem;
+  border-radius: 5px;
+  background: var(--semantic-ok-soft);
+  border: 1px solid rgba(38, 106, 74, 0.32);
+  color: var(--semantic-ok);
+  font-family: var(--font-mono);
+  font-size: 0.77rem;
+  font-weight: 700;
+  word-break: break-word;
+}
+
 .viz-generic-expr {
   font-family: var(--font-mono);
   font-size: 0.8rem;
@@ -2506,11 +3783,55 @@ onUnmounted(() => {
   color: var(--ink-secondary);
 }
 
+/* ---------- 1280px Laptop Calibration (376px Right Pane) ---------- */
+@media (max-width: 1360px) {
+  .ev-stage {
+    padding: 0.62rem 0.62rem;
+  }
+
+  .viz-list-shell {
+    gap: 0.22rem;
+    padding: 0.36rem 0.42rem;
+  }
+
+  .viz-list-shell.is-dense {
+    gap: 0.16rem;
+    padding: 0.32rem 0.34rem;
+  }
+
+  .viz-token-row {
+    gap: 0.26rem;
+  }
+
+  .viz-token-row.is-dense {
+    gap: 4px;
+  }
+
+  .viz-token {
+    padding: 0.18rem 0.4rem;
+    font-size: 0.75rem;
+  }
+
+  .viz-token-row.is-dense .viz-token {
+    min-width: 24px;
+    padding: 0.15rem 0.3rem;
+    gap: 0.12rem;
+    font-size: 0.73rem;
+  }
+
+  .ev-stage-chip {
+    min-width: 78px;
+    max-width: 132px;
+    padding: 0.26rem 0.4rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ev-scrubber-fill,
   .ev-scrubber-thumb,
   .ev-btn,
-  .ev-speed-btn {
+  .ev-speed-btn,
+  .ev-stage-chip {
     transition: none;
   }
 }

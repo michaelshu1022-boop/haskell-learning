@@ -54,7 +54,11 @@ export type VizKind =
   | 'pipeline'
   | 'comprehension'
   | 'zipWith'
+  | 'zip'
   | 'take-lazy'
+  | 'slice'
+  | 'reorder'
+  | 'container'
   | 'recursion'
   | 'generic';
 
@@ -79,6 +83,26 @@ export interface VizCallFrame {
   result?: string;
 }
 
+export interface VizRedexHighlight {
+  before: string;
+  active: string;
+  after: string;
+  replacement?: string;
+}
+
+export interface CompositeStage {
+  id: string;
+  stageIndex: number;
+  name: string;
+  label: string;
+  vizKind: VizKind;
+  inputExpr: string;
+  inputSummary: string;
+  outputSummary: string;
+  startStepIndex: number;
+  endStepIndex: number;
+}
+
 export interface VizStep {
   index: number;
   title: string;
@@ -94,9 +118,15 @@ export interface VizStep {
     | 'result';
   expression: string;
   highlightExpr?: string;
+  redex?: VizRedexHighlight;
   explanation: string;
+  stageId?: string;
+  stageIndex?: number;
+  stageLabel?: string;
+  stepVizKind?: VizKind;
   inputItems?: VizListItem[];
   secondaryItems?: VizListItem[];
+  tertiaryItems?: VizListItem[];
   activeInputIndex?: number;
   operatorLabel?: string;
   transformDetail?: string;
@@ -121,6 +151,7 @@ export interface StudioEvalResult {
   vizKind: VizKind;
   vizTitle: string;
   vizSubtitle: string;
+  stages?: CompositeStage[];
   steps: VizStep[];
   diagnostics: StudioDiagnostic[];
   stdoutLines: string[];
