@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { X, Check, Hash } from 'lucide-vue-next';
+import { X, Check } from 'lucide-vue-next';
 import type { Chapter, LearningStage } from '../types/haskell';
 
 interface StageMeta {
@@ -72,12 +72,12 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   >
     <div class="sidebar-inner">
       <div class="sidebar-head">
-        <div class="sidebar-title-group">
-          <span class="sidebar-kicker">章节目录</span>
-          <span class="sidebar-progress mono-num">
-            已读 {{ completedIds.length }} / {{ chapters.length }}
-          </span>
-        </div>
+        <span
+          class="sidebar-progress mono-num"
+          :title="`已读完 ${completedIds.length} / ${chapters.length} 章`"
+        >
+          {{ completedIds.length }} / {{ chapters.length }}
+        </span>
         <button
           type="button"
           class="sidebar-close-mobile"
@@ -124,11 +124,12 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
                 <span class="chapter-num mono-num">{{ padIndex(ch.id) }}</span>
                 <span class="chapter-name">{{ shortChapterTitle(ch) }}</span>
                 <span
-                  class="completion-mark"
-                  :class="{ 'is-done': completedSet.has(ch.id) }"
-                  :title="completedSet.has(ch.id) ? '已标记读完' : '未读'"
+                  v-if="completedSet.has(ch.id)"
+                  class="completion-mark is-done"
+                  title="已标记读完"
+                  aria-label="已读完"
                 >
-                  <Check v-if="completedSet.has(ch.id)" :size="10" :stroke-width="2.6" />
+                  <Check :size="10" :stroke-width="2.6" />
                 </span>
               </button>
 
@@ -150,7 +151,6 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
                     :class="{ 'is-current': activeSectionId === (sec.id || `sec-${ch.id}-${sIdx}`) }"
                     @click="handleSectionClick(sec.id || `sec-${ch.id}-${sIdx}`)"
                   >
-                    <Hash :size="11" class="section-hash" />
                     <span class="section-anchor-text">{{ sec.heading }}</span>
                   </button>
                 </li>
@@ -161,7 +161,6 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
                     :class="{ 'is-current': activeSectionId === `ch-${ch.id}-quizzes` }"
                     @click="handleSectionClick(`ch-${ch.id}-quizzes`)"
                   >
-                    <Hash :size="11" class="section-hash" />
                     <span class="section-anchor-text">自测思考题 ({{ ch.quizzes.length }})</span>
                   </button>
                 </li>
@@ -172,7 +171,6 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
                     :class="{ 'is-current': activeSectionId === `ch-${ch.id}-exercises` }"
                     @click="handleSectionClick(`ch-${ch.id}-exercises`)"
                   >
-                    <Hash :size="11" class="section-hash" />
                     <span class="section-anchor-text">动手练习 ({{ ch.exercises.length }})</span>
                   </button>
                 </li>
@@ -218,8 +216,8 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.85rem 1rem 0.72rem;
+  justify-content: flex-end;
+  padding: 0.5rem 0.9rem 0.48rem;
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
@@ -244,25 +242,11 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   transition: transform 0.24s var(--ease-out-quart);
 }
 
-.sidebar-title-group {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  width: 100%;
-  gap: 0.5rem;
-}
-
-.sidebar-kicker {
-  font-size: 0.76rem;
-  letter-spacing: 0.02em;
-  color: var(--ink-secondary);
-  font-weight: 600;
-}
-
 .sidebar-progress {
-  font-size: 0.72rem;
-  color: var(--accent);
+  font-size: 0.71rem;
+  color: var(--ink-muted);
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .sidebar-close-mobile {
@@ -279,31 +263,31 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 .sidebar-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 0.85rem 0.75rem 2.5rem;
+  padding: 0.65rem 0.7rem 2rem;
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 0.92rem;
 }
 
 .stage-group {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.16rem;
 }
 
 .stage-heading {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0 0.45rem 0.25rem;
-  font-size: 0.72rem;
+  gap: 0.42rem;
+  padding: 0 0.45rem 0.14rem;
+  font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.03em;
   color: var(--ink-muted);
 }
 
 .stage-num {
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   color: var(--accent);
   opacity: 0.85;
 }
@@ -314,22 +298,22 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.14rem;
+  gap: 0.06rem;
 }
 
 .chapter-btn {
   width: 100%;
   display: grid;
-  grid-template-columns: 1.55rem minmax(0, 1fr) auto;
+  grid-template-columns: 1.45rem minmax(0, 1fr) auto;
   align-items: start;
-  gap: 0.4rem;
-  padding: 0.46rem 0.5rem;
+  gap: 0.36rem;
+  padding: 0.34rem 0.48rem;
   border-radius: var(--radius-sm);
   border: none;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 0.84rem;
-  line-height: 1.4;
+  font-size: 0.825rem;
+  line-height: 1.36;
   text-align: left;
   transition: background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart);
 }
@@ -347,8 +331,8 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 }
 
 .chapter-num {
-  margin-top: 0.14rem;
-  font-size: 0.73rem;
+  margin-top: 0.12rem;
+  font-size: 0.72rem;
   color: var(--ink-muted);
 }
 
@@ -362,7 +346,7 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  line-height: 1.4;
+  line-height: 1.36;
   word-break: break-word;
 }
 
@@ -371,45 +355,35 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
   place-items: center;
   width: 14px;
   height: 14px;
-  margin-top: 0.22rem;
+  margin-top: 0.16rem;
   border-radius: 50%;
-  border: 1px solid var(--border-strong);
-  color: transparent;
-  flex-shrink: 0;
-  opacity: 0.45;
-  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
-}
-
-.completion-mark.is-done {
-  opacity: 1;
-  border-color: var(--semantic-ok);
+  border: 1px solid var(--semantic-ok);
   background-color: var(--semantic-ok-soft);
   color: var(--semantic-ok);
+  flex-shrink: 0;
 }
 
 /* In-chapter section anchor tree */
 .section-tree {
   list-style: none;
-  margin: 0.25rem 0 0.45rem 1.05rem;
-  padding: 0.1rem 0 0.1rem 0.65rem;
+  margin: 0.18rem 0 0.32rem 0.98rem;
+  padding: 0.06rem 0 0.06rem 0.62rem;
   border-left: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 0.12rem;
+  gap: 0.06rem;
 }
 
 .section-anchor-btn {
   width: 100%;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.35rem;
-  padding: 0.26rem 0.4rem;
+  display: block;
+  padding: 0.2rem 0.38rem;
   border-radius: 4px;
   border: none;
   background: transparent;
   color: var(--ink-muted);
-  font-size: 0.77rem;
-  line-height: 1.4;
+  font-size: 0.755rem;
+  line-height: 1.36;
   text-align: left;
   transition: color 0.13s ease, background-color 0.13s ease;
 }
@@ -422,12 +396,6 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
 .section-anchor-btn.is-current {
   color: var(--accent);
   font-weight: 600;
-}
-
-.section-hash {
-  margin-top: 0.2rem;
-  flex-shrink: 0;
-  opacity: 0.55;
 }
 
 .section-anchor-text {
@@ -471,10 +439,8 @@ const padIndex = (id: number) => String(id).padStart(2, '0');
     width: 100%;
   }
 
-  .sidebar-title-group {
-    width: auto;
-    flex-direction: column;
-    gap: 0.15rem;
+  .sidebar-head {
+    justify-content: space-between;
   }
 
   .sidebar-close-mobile {

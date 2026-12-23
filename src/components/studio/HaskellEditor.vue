@@ -937,9 +937,7 @@ defineExpose({
         </button>
       </div>
       <div class="he-ac-footer">
-        <span>↑↓ 选择</span>
-        <span>Enter / Tab 插入</span>
-        <span>Esc 关闭</span>
+        <span>↑↓ · Enter · Esc</span>
       </div>
     </div>
 
@@ -1413,12 +1411,13 @@ defineExpose({
 .he-ac-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 5px 10px;
+  justify-content: flex-end;
+  padding: 4px 8px;
   border-top: 1px solid rgba(232, 236, 242, 0.08);
   background: rgba(10, 12, 16, 0.45);
-  font-size: 10.5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
   color: #7d8799;
 }
 

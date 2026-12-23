@@ -258,8 +258,8 @@ const resumeBookmark = ref<LastReadingBookmark | null>(savedLastReading);
 const resumeBannerDismissed = ref<boolean>(false);
 const shortcutsOpen = ref<boolean>(false);
 const shortcutsDialogRef = ref<HTMLElement | null>(null);
-const shortcutsTriggerRef = ref<HTMLButtonElement | null>(null);
 const shortcutsCloseRef = ref<HTMLButtonElement | null>(null);
+let lastFocusedBeforeShortcuts: HTMLElement | null = null;
 
 // V3 Cross-Navigation Deep-Link Targets
 const targetReductionId = ref<ReductionScenarioId | null>(null);
@@ -340,10 +340,6 @@ const nextChapter = computed<Chapter | null>(() =>
 
 const isCurrentCompleted = computed(() =>
   completedIds.value.includes(activeChapter.value.id),
-);
-
-const activeChapterCrumb = computed(
-  () => `${activeChapter.value.partNumber} · ${activeChapter.value.title}`,
 );
 
 const resolveSectionLabel = (chapter: Chapter, sectionId?: string): string | undefined => {
@@ -644,6 +640,8 @@ const trapShortcutsFocus = (event: KeyboardEvent) => {
 };
 
 const openShortcutsModal = async () => {
+  lastFocusedBeforeShortcuts =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
   shortcutsOpen.value = true;
   await nextTick();
   shortcutsCloseRef.value?.focus();
@@ -651,7 +649,8 @@ const openShortcutsModal = async () => {
 
 const closeShortcutsModal = () => {
   shortcutsOpen.value = false;
-  shortcutsTriggerRef.value?.focus();
+  lastFocusedBeforeShortcuts?.focus();
+  lastFocusedBeforeShortcuts = null;
 };
 
 const handleGlobalKeydown = (event: KeyboardEvent) => {
@@ -814,23 +813,6 @@ const handleSelectSection = async (sectionId: string) => {
   await scrollToSectionTarget(sectionId, 'smooth');
 };
 
-const handleReturnToReader = async () => {
-  const latest = readStoredLastReading();
-  const targetChapterId = activeChapterId.value;
-  const targetSec =
-    latest && latest.chapterId === targetChapterId ? latest.sectionId : activeSectionId.value || undefined;
-  resumeBannerDismissed.value = true;
-  activeMode.value = 'reader';
-  writeRouteHash('reader', targetChapterId, targetSec);
-  await nextTick();
-  if (targetSec) {
-    await scrollToSectionTarget(targetSec, 'auto');
-  } else {
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }
-  scheduleScrollRefresh(true);
-};
-
 const handleResumeLastReading = async () => {
   const bm = resumeBookmark.value;
   resumeBannerDismissed.value = true;
@@ -935,11 +917,12 @@ const handleSearchHackage = async (query: string) => {
       :sidebar-open="sidebarOpen"
       :reading-progress="readingProgress"
       :ghci-open="ghciOpen"
-      :active-chapter-label="activeChapterCrumb"
+      :shortcuts-open="shortcutsOpen"
       @update:active-mode="handleModeChange"
       @toggle-theme="handleToggleTheme"
       @toggle-sidebar="sidebarOpen = !sidebarOpen"
       @toggle-ghci="ghciOpen = !ghciOpen"
+      @open-shortcuts="openShortcutsModal"
     />
 
     <!-- Main Content Body -->
@@ -982,7 +965,7 @@ const handleSearchHackage = async (query: string) => {
                   class="resume-jump-btn"
                   @click="handleResumeLastReading"
                 >
-                  继续上次阅读
+                  继续阅读
                 </button>
                 <button
                   type="button"
@@ -1078,34 +1061,6 @@ const handleSearchHackage = async (query: string) => {
       :incoming-code="incomingGhci"
       @open-in-workbench="handleOpenInWorkbench"
     />
-
-    <!-- Subtle Floating / Footer Utility Controls: Resume Reading + Shortcuts Help -->
-    <div v-if="activeMode !== 'sandbox'" class="studio-utility-dock" aria-label="快捷工具">
-      <button
-        v-if="activeMode !== 'reader'"
-        type="button"
-        class="utility-pill"
-        :title="`返回精读：${activeChapter.partNumber} ${activeChapter.title}`"
-        @click="handleReturnToReader"
-      >
-        <BookOpen :size="13" />
-        <span>继续阅读 · {{ activeChapter.partNumber }}</span>
-      </button>
-
-      <button
-        ref="shortcutsTriggerRef"
-        type="button"
-        class="utility-pill"
-        aria-haspopup="dialog"
-        :aria-expanded="shortcutsOpen"
-        title="查看全局键盘快捷键（按 ? 开关）"
-        @click="openShortcutsModal"
-      >
-        <Keyboard :size="13" />
-        <span class="mono-num">?</span>
-        <span>快捷键</span>
-      </button>
-    </div>
 
     <!-- Restrained Keyboard Shortcuts Help Modal -->
     <Transition name="dialog-fade">
@@ -1359,7 +1314,7 @@ const handleSearchHackage = async (query: string) => {
 
 /* Subtle Resume-Reading Strip */
 .resume-strip {
-  padding: 0.65rem clamp(1rem, 3.5vw, 2.5rem) 0;
+  padding: 0.5rem clamp(1.1rem, 3.5vw, 2.5rem) 0;
 }
 
 .resume-strip-inner {
@@ -1369,19 +1324,19 @@ const handleSearchHackage = async (query: string) => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 0.9rem;
-  padding: 0.55rem 0.85rem;
+  gap: 0.4rem 0.75rem;
+  padding: 0.38rem 0.72rem;
   border-radius: var(--surface-card-radius);
   border: 1px solid var(--accent-border);
   background-color: var(--accent-soft);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   color: var(--ink-primary);
 }
 
 .resume-strip-text {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
+  gap: 0.38rem;
   min-width: 0;
 }
 
@@ -1393,18 +1348,18 @@ const handleSearchHackage = async (query: string) => {
 .resume-strip-actions {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.3rem;
   flex-shrink: 0;
 }
 
 .resume-jump-btn {
-  min-height: 30px;
-  padding: 0.2rem 0.68rem;
+  min-height: 26px;
+  padding: 0.14rem 0.56rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--accent);
   background-color: var(--accent);
   color: var(--accent-contrast);
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 600;
   transition: background-color 0.14s var(--ease-out-quart);
 }
@@ -1418,8 +1373,8 @@ const handleSearchHackage = async (query: string) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
@@ -1430,39 +1385,6 @@ const handleSearchHackage = async (query: string) => {
 .resume-dismiss-btn:hover {
   background-color: var(--bg-elevated);
   color: var(--ink-primary);
-}
-
-/* Subtle Utility Dock (Desktop floating bottom-right; Mobile grounded footer strip) */
-.studio-utility-dock {
-  position: fixed;
-  right: 1.15rem;
-  bottom: 1rem;
-  z-index: 30;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.utility-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.36rem;
-  min-height: 34px;
-  padding: 0.3rem 0.68rem;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-surface);
-  color: var(--ink-secondary);
-  font-size: 0.76rem;
-  font-weight: 500;
-  box-shadow: var(--shadow-paper);
-  transition: border-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart), background-color 0.14s var(--ease-out-quart);
-}
-
-.utility-pill:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background-color: var(--bg-elevated);
 }
 
 /* Keyboard Shortcuts Dialog */
@@ -1653,22 +1575,6 @@ const handleSearchHackage = async (query: string) => {
 }
 
 @media (max-width: 768px) {
-  .studio-utility-dock {
-    position: static;
-    width: 100%;
-    justify-content: center;
-    flex-wrap: wrap;
-    padding: 0.75rem 1rem 1.25rem;
-    border-top: 1px solid var(--border-subtle);
-    background-color: var(--bg-canvas);
-  }
-
-  .utility-pill {
-    min-height: 40px;
-    padding: 0.42rem 0.85rem;
-    box-shadow: none;
-  }
-
   .resume-jump-btn,
   .resume-dismiss-btn,
   .shortcuts-close-btn {

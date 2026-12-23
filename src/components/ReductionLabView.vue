@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import {
-  Sigma,
   BookOpen,
   Code2,
-  Film,
   ArrowRight,
   Check,
 } from 'lucide-vue-next';
@@ -99,28 +97,19 @@ function handleLoadGhci(code: string, label?: string) {
 
 <template>
   <div class="reduction-lab-page">
-    <!-- Editorial Header -->
+    <!-- Compact Header -->
     <header class="lab-header">
-      <div class="lab-header-copy">
-        <div class="lab-kicker-row">
-          <span class="lab-kicker mono-num">
-            <Sigma :size="13" :stroke-width="1.9" />
-            <span>等式推理与求值步进</span>
-          </span>
-          <span
-            v-if="totalProgress.completedVariants > 0 || totalProgress.correctPredictions > 0"
-            class="lab-progress-inline mono-num"
-          >
-            已完成 {{ totalProgress.completedVariants }} / {{ totalProgress.totalVariants }} 组
-            <template v-if="totalProgress.correctPredictions > 0">
-              · 预测答对 {{ totalProgress.correctPredictions }} 次
-            </template>
-          </span>
-        </div>
+      <div class="lab-title-row">
         <h1 class="lab-title">等式归约步进</h1>
-        <p class="lab-lead">
-          在这里逐步观察表达式如何按等式规则改写，也可以开启「预测模式」先判断下一步规则再揭晓结果。覆盖惰性共享、<code>fold</code> 对比、<code>do</code> 语法去糖与共递归六个场景。
-        </p>
+        <span
+          v-if="totalProgress.completedVariants > 0 || totalProgress.correctPredictions > 0"
+          class="lab-progress-inline mono-num"
+        >
+          已完成 {{ totalProgress.completedVariants }} / {{ totalProgress.totalVariants }} 组
+          <template v-if="totalProgress.correctPredictions > 0">
+            · 预测答对 {{ totalProgress.correctPredictions }} 次
+          </template>
+        </span>
       </div>
 
       <!-- 6-Scenario Responsive Selector Strip -->
@@ -213,16 +202,7 @@ function handleLoadGhci(code: string, label?: string) {
     <!-- Preserved Manim Mathematical Animation Cinema -->
     <section class="manim-cinema" aria-label="Manim 演算短片">
       <div class="cinema-header">
-        <div class="cinema-copy">
-          <span class="cinema-kicker mono-num">
-            <Film :size="13" />
-            <span>演算短片 · 3 支</span>
-          </span>
-          <h2 class="cinema-title">Manim 演算短片</h2>
-          <p class="cinema-lead">
-            搭配上方交互步进器，通过三支预渲染短片从整体视角观察 Fold 归约树、范畴抽象态射与 Zipper 树焦点移动。
-          </p>
-        </div>
+        <h2 class="cinema-title">Manim 演算短片</h2>
       </div>
 
       <div class="cinema-grid">
@@ -257,65 +237,50 @@ function handleLoadGhci(code: string, label?: string) {
   width: 100%;
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: 2rem 1.5rem 4.5rem;
+  padding: 1.25rem 1.5rem 4rem;
   display: flex;
   flex-direction: column;
-  gap: 2.25rem;
+  gap: 1.55rem;
 }
 
-/* Editorial Header */
+/* Compact Header */
 .lab-header {
   display: flex;
   flex-direction: column;
-  gap: 1.45rem;
-  padding-bottom: 1.5rem;
+  gap: 0.85rem;
+  padding-bottom: 1rem;
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.lab-header-copy {
+.lab-title-row {
   display: flex;
-  flex-direction: column;
-  gap: 0.48rem;
-  max-width: 72ch;
-}
-
-.lab-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--accent);
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
 }
 
 .lab-title {
   font-family: var(--font-display);
-  font-size: clamp(1.85rem, 3.2vw, 2.45rem);
+  font-size: clamp(1.45rem, 2.4vw, 1.85rem);
   font-weight: 600;
-  line-height: 1.18;
+  line-height: 1.2;
   color: var(--ink-primary);
-}
-
-.lab-lead {
-  font-size: 0.95rem;
-  line-height: 1.76;
-  color: var(--ink-secondary);
 }
 
 /* 6-Scenario Selector Strip */
 .scenario-strip {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.6rem;
+  gap: 0.55rem;
 }
 
 .scenario-tab {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.36rem;
-  padding: 0.72rem 0.85rem;
+  gap: 0.28rem;
+  padding: 0.58rem 0.78rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
@@ -449,63 +414,24 @@ function handleLoadGhci(code: string, label?: string) {
 
 /* Manim Mathematical Cinema */
 .manim-cinema {
-  padding-top: 1.5rem;
+  padding-top: 1.25rem;
   border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 1.4rem;
-}
-
-.cinema-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  max-width: 68ch;
-}
-
-.cinema-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  color: var(--accent);
+  gap: 1.1rem;
 }
 
 .cinema-title {
   font-family: var(--font-display);
-  font-size: clamp(1.45rem, 2.5vw, 1.85rem);
+  font-size: clamp(1.3rem, 2.1vw, 1.6rem);
   font-weight: 600;
   line-height: 1.24;
   color: var(--ink-primary);
 }
 
-.cinema-lead {
-  font-size: 0.9rem;
-  line-height: 1.72;
-  color: var(--ink-secondary);
-}
-
-.lab-kicker-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.55rem 0.9rem;
-}
-
 .lab-progress-inline {
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   color: var(--ink-muted);
-}
-
-.lab-lead code {
-  font-size: 0.86em;
-  padding: 0.06em 0.32em;
-  border-radius: 4px;
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  color: var(--ink-primary);
 }
 
 .scenario-tab:active {

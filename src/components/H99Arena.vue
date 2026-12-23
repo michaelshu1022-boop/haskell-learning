@@ -157,7 +157,7 @@ const lastVisitedProblemId = ref<string | null>(null);
 const hintLevelByProblem = ref<Record<string, number>>({});
 const solutionsOpen = ref(false);
 const compareSideBySide = ref(false);
-const breakdownExpanded = ref(true);
+const breakdownExpanded = ref(false);
 const activeSolutionIndex = ref(0);
 const verifying = ref(false);
 const verifyResult = ref<VerificationResult | null>(null);
@@ -1007,7 +1007,7 @@ async function runVerification() {
     verifyResult.value = {
       kind: 'empty',
       headline: '请先在代码区编写你的解答',
-      detail: '可以点击上方「填入函数签名模板」快速起手，再运行校验。',
+      detail: '可以点击上方「签名模板」快速起手，再运行校验。',
     };
     return;
   }
@@ -1320,33 +1320,28 @@ const solutionComparison = computed(() => {
 
 <template>
   <section class="h99-arena" aria-label="H-99 练习场">
-    <!-- Top Editorial Banner + Slim Hairline Progress -->
+    <!-- Compact Horizontal Header Bar -->
     <header class="h99-hero">
-      <div class="h99-hero-copy">
-        <span class="h99-eyebrow">HaskellWiki 经典 88 题</span>
-        <h1 class="h99-title">H-99 练习场</h1>
-        <p class="h99-subtitle">
-          在这里挑选题目编写 Haskell 解法、运行示例校验并按需展开三级提示；草稿与通过状态会自动保存在本地。
-        </p>
-      </div>
+      <h1 class="h99-title">H-99 练习场</h1>
 
       <div class="h99-hero-side">
         <div class="h99-progress-inline" aria-label="练习进度">
           <div class="h99-progress-row">
-            <span class="h99-progress-text">
-              已通过 <strong class="mono-num">{{ solvedCount }} / {{ allProblems.length || 88 }}</strong>
+            <span class="h99-progress-text mono-num">
+              <strong>{{ solvedCount }}</strong> / {{ allProblems.length || 88 }}
             </span>
-            <span v-if="attemptedCount > 0" class="h99-progress-sep" aria-hidden="true">·</span>
-            <span v-if="attemptedCount > 0" class="h99-progress-muted">尝试中 {{ attemptedCount }}</span>
-            <span class="h99-progress-pct mono-num">{{ progressPercent }}%</span>
+            <span v-if="attemptedCount > 0" class="h99-progress-muted mono-num">
+              · {{ attemptedCount }} 尝试中
+            </span>
             <button
               v-if="!loading && dataset"
               type="button"
               class="h99-breakdown-toggle"
               :aria-expanded="breakdownExpanded"
+              title="按分类与难度查看进度分布"
               @click="breakdownExpanded = !breakdownExpanded"
             >
-              <span>{{ breakdownExpanded ? '收起分布' : '进度分布' }}</span>
+              <span>{{ breakdownExpanded ? '收起' : '分布' }}</span>
               <ChevronUp v-if="breakdownExpanded" :size="12" />
               <ChevronDown v-else :size="12" />
             </button>
@@ -1370,8 +1365,8 @@ const solutionComparison = computed(() => {
             :title="`回到上次打开的 ${formatProblemCode(resumeProblem.id)}：${resumeProblem.title}`"
             @click="handleResumeLast"
           >
-            <History :size="14" />
-            <span>继续上次 {{ formatProblemCode(resumeProblem.id) }}</span>
+            <History :size="13" />
+            <span>继续 {{ formatProblemCode(resumeProblem.id) }}</span>
           </button>
 
           <button
@@ -1387,10 +1382,10 @@ const solutionComparison = computed(() => {
           >
             <span>{{
               recommendedNextProblem
-                ? `推荐下一题 (${formatProblemCode(recommendedNextProblem.problem.id)})`
+                ? `下一未解 (${formatProblemCode(recommendedNextProblem.problem.id)})`
                 : '全部已通过'
             }}</span>
-            <ArrowRight :size="14" />
+            <ArrowRight :size="13" />
           </button>
         </div>
       </div>
@@ -1535,7 +1530,7 @@ const solutionComparison = computed(() => {
               v-model="searchQuery"
               type="search"
               class="h99-search-input"
-              placeholder="搜索题号 (P01 / 54A)、标题、关键词或签名…（按 / 聚焦）"
+              placeholder="搜索题号、标题或签名… (/)"
               aria-label="搜索 H-99 题目"
             />
             <button
@@ -1589,10 +1584,6 @@ const solutionComparison = computed(() => {
                 已通过
               </button>
             </div>
-
-            <span class="h99-kbd-hint mono-num" aria-label="键盘快捷键提示">
-              <kbd>[</kbd><kbd>]</kbd> 切题 · <kbd>/</kbd> 搜索
-            </span>
 
             <!-- Mobile rail toggle -->
             <button
@@ -1759,9 +1750,9 @@ const solutionComparison = computed(() => {
                   :class="{ 'is-solved': currentStatus === 'solved' }"
                   @click="toggleSolved(activeProblem.id)"
                 >
-                  <CheckCircle2 v-if="currentStatus === 'solved'" :size="15" />
-                  <Circle v-else :size="15" />
-                  <span>{{ currentStatus === 'solved' ? '已通过' : '标记已通过' }}</span>
+                  <CheckCircle2 v-if="currentStatus === 'solved'" :size="14" />
+                  <Circle v-else :size="14" />
+                  <span>{{ currentStatus === 'solved' ? '已通过' : '标记通过' }}</span>
                 </button>
 
                 <a
@@ -1771,8 +1762,8 @@ const solutionComparison = computed(() => {
                   class="h99-wiki-link"
                   title="在 HaskellWiki 查看原题解页面"
                 >
-                  <span>Wiki 题解</span>
-                  <ExternalLink :size="13" />
+                  <span>Wiki</span>
+                  <ExternalLink :size="12" />
                 </a>
               </div>
             </div>
@@ -1781,13 +1772,11 @@ const solutionComparison = computed(() => {
 
             <!-- Chinese Pedagogical Guidance -->
             <div class="h99-zh-guide">
-              <span class="h99-zh-label">中文导学</span>
               <p>{{ activeProblem.zhSummary }}</p>
             </div>
 
             <!-- Original English Statement -->
             <div v-if="activeProblem.description" class="h99-en-desc">
-              <div class="h99-section-micro-label">原题说明 · Original Statement</div>
               <p class="h99-en-text">{{ activeProblem.description }}</p>
             </div>
 
@@ -1845,17 +1834,17 @@ const solutionComparison = computed(() => {
             <div v-if="activeProblem.definitions.length > 0" class="h99-code-section">
               <div class="h99-code-header">
                 <span class="h99-code-title">
-                  <FileCode2 :size="14" />
-                  题目给定类型定义
+                  <FileCode2 :size="13" />
+                  类型定义
                 </span>
                 <button
                   type="button"
                   class="h99-code-action"
                   @click="copyText('defs', activeProblem.definitions.join('\n\n'))"
                 >
-                  <Check v-if="copiedKey === 'defs'" :size="13" />
-                  <Copy v-else :size="13" />
-                  <span>{{ copiedKey === 'defs' ? '已复制' : '复制定义' }}</span>
+                  <Check v-if="copiedKey === 'defs'" :size="12" />
+                  <Copy v-else :size="12" />
+                  <span>{{ copiedKey === 'defs' ? '已复制' : '复制' }}</span>
                 </button>
               </div>
               <pre class="h99-code-pre"><code>{{ activeProblem.definitions.join('\n\n') }}</code></pre>
@@ -1865,8 +1854,8 @@ const solutionComparison = computed(() => {
             <div v-if="activeProblem.examplesHaskell.length > 0" class="h99-code-section">
               <div class="h99-code-header">
                 <span class="h99-code-title">
-                  <Terminal :size="14" />
-                  Haskell / GHCi 示例
+                  <Terminal :size="13" />
+                  示例
                 </span>
                 <div class="h99-code-header-actions">
                   <button
@@ -1874,8 +1863,8 @@ const solutionComparison = computed(() => {
                     class="h99-code-action"
                     @click="copyText('ex', activeProblem.examplesHaskell.join('\n\n'))"
                   >
-                    <Check v-if="copiedKey === 'ex'" :size="13" />
-                    <Copy v-else :size="13" />
+                    <Check v-if="copiedKey === 'ex'" :size="12" />
+                    <Copy v-else :size="12" />
                     <span>{{ copiedKey === 'ex' ? '已复制' : '复制' }}</span>
                   </button>
                   <button
@@ -1883,8 +1872,8 @@ const solutionComparison = computed(() => {
                     class="h99-code-action h99-code-action--accent"
                     @click="sendExampleToGhci(activeProblem)"
                   >
-                    <Play :size="13" />
-                    <span>送入 GHCi 沙盒</span>
+                    <Play :size="12" />
+                    <span>GHCi</span>
                   </button>
                 </div>
               </div>
@@ -1911,14 +1900,13 @@ const solutionComparison = computed(() => {
             <div class="h99-card-head">
               <div class="h99-card-head-left">
                 <h3 class="h99-card-title">
-                  <Code2 :size="16" />
+                  <Code2 :size="15" />
                   <span>{{
                     activeProblem.specialKind === 'discussion'
-                      ? '思考笔记与类型草稿'
-                      : 'Haskell 解答编写区'
+                      ? '思考笔记'
+                      : '解答'
                   }}</span>
                 </h3>
-                <span class="h99-save-hint">草稿自动保存于浏览器本地</span>
               </div>
 
               <div class="h99-editor-tools">
@@ -1928,8 +1916,8 @@ const solutionComparison = computed(() => {
                   class="h99-btn h99-btn--subtle"
                   @click="fillSignatureTemplate"
                 >
-                  <Wand2 :size="14" />
-                  <span>填入函数签名模板</span>
+                  <Wand2 :size="13" />
+                  <span>签名模板</span>
                 </button>
                 <button
                   type="button"
@@ -1937,16 +1925,16 @@ const solutionComparison = computed(() => {
                   :disabled="!currentDraft"
                   @click="clearDraft"
                 >
-                  <Trash2 :size="14" />
-                  <span>清空草稿</span>
+                  <Trash2 :size="13" />
+                  <span>清空</span>
                 </button>
                 <button
                   type="button"
                   class="h99-btn h99-btn--subtle"
                   @click="sendDraftToGhci(activeProblem)"
                 >
-                  <Terminal :size="14" />
-                  <span>送入 GHCi</span>
+                  <Terminal :size="13" />
+                  <span>GHCi</span>
                 </button>
               </div>
             </div>
@@ -1958,11 +1946,11 @@ const solutionComparison = computed(() => {
                 spellcheck="false"
                 autocomplete="off"
                 autocapitalize="off"
-                :rows="activeProblem.specialKind === 'discussion' ? 5 : 9"
+                :rows="activeProblem.specialKind === 'discussion' ? 4 : 7"
                 :placeholder="
                   activeProblem.specialKind === 'discussion'
-                    ? '-- 在此记录你的类型证明思路、复杂度对比或关键推论…'
-                    : '-- 在此编写你的 Haskell 实现（支持 Tab 缩进，Ctrl/Cmd + Enter 运行校验）\n-- 点击上方「填入函数签名模板」可快速生成类型签名与定义骨架'
+                    ? '-- 记录类型证明思路或关键推论…'
+                    : '-- 编写 Haskell 解答（Tab 缩进，Ctrl+Enter 校验）'
                 "
                 aria-label="Haskell 解答代码编辑器"
                 @keydown="handleEditorKeydown"
@@ -1976,8 +1964,8 @@ const solutionComparison = computed(() => {
                 :disabled="verifying"
                 @click="runVerification"
               >
-                <Play v-if="!verifying" :size="15" />
-                <RefreshCw v-else :size="15" class="h99-spin" />
+                <Play v-if="!verifying" :size="14" />
+                <RefreshCw v-else :size="14" class="h99-spin" />
                 <span>{{
                   verifying
                     ? '校验运行中…'
@@ -1987,16 +1975,8 @@ const solutionComparison = computed(() => {
                 }}</span>
               </button>
 
-              <span class="h99-engine-pill">
-                <template v-if="lastEngineStatus === 'online'">
-                  本地 GHCi 代理在线{{ detectedGhciVersion ? ` · GHC ${detectedGhciVersion}` : '' }}
-                </template>
-                <template v-else-if="lastEngineStatus === 'offline'">
-                  内置离线纯函数引擎 / 自查模式
-                </template>
-                <template v-else>
-                  支持离线纯函数校验 · 静态环境零报错
-                </template>
+              <span v-if="lastEngineStatus === 'online'" class="h99-engine-pill">
+                GHCi 在线{{ detectedGhciVersion ? ` · GHC ${detectedGhciVersion}` : '' }}
               </span>
             </div>
 
@@ -2192,10 +2172,10 @@ const solutionComparison = computed(() => {
             <div class="h99-card-head">
               <div class="h99-card-head-left">
                 <h3 class="h99-card-title">
-                  <Lightbulb :size="16" />
-                  <span>渐进式提示（不直接剧透答案）</span>
+                  <Lightbulb :size="15" />
+                  <span>提示</span>
                 </h3>
-                <span class="h99-hint-step-tag">已揭示 {{ currentHintLevel }} / 3 级</span>
+                <span class="h99-hint-step-tag">{{ currentHintLevel }} / 3</span>
               </div>
 
               <div class="h99-editor-tools">
@@ -2206,7 +2186,7 @@ const solutionComparison = computed(() => {
                   @click="resetHints"
                 >
                   <RotateCcw :size="13" />
-                  <span>收起提示</span>
+                  <span>收起</span>
                 </button>
                 <button
                   type="button"
@@ -2214,15 +2194,15 @@ const solutionComparison = computed(() => {
                   :disabled="currentHintLevel >= 3"
                   @click="revealNextHint"
                 >
-                  <Lightbulb :size="14" />
+                  <Lightbulb :size="13" />
                   <span>{{
                     currentHintLevel === 0
-                      ? '揭示第 1 级：思路提示'
+                      ? '揭示 L1 思路'
                       : currentHintLevel === 1
-                        ? '揭示第 2 级：推荐类型签名'
+                        ? '揭示 L2 签名'
                         : currentHintLevel === 2
-                          ? '揭示第 3 级：关键函数与切入点'
-                          : '全部 3 级提示已展开'
+                          ? '揭示 L3 函数'
+                          : '已全部展开'
                   }}</span>
                 </button>
               </div>
@@ -2233,31 +2213,31 @@ const solutionComparison = computed(() => {
               <div class="h99-hint-tier" :class="{ 'is-revealed': currentHintLevel >= 1 }">
                 <div class="h99-hint-tier-head">
                   <span class="h99-tier-num">L1</span>
-                  <span class="h99-tier-name">思路提示</span>
+                  <span class="h99-tier-name">思路</span>
                 </div>
                 <p v-if="currentHintLevel >= 1" class="h99-hint-body">
                   {{ activeProblem.hints.approach }}
                 </p>
-                <p v-else class="h99-hint-locked">点击上方按钮先揭示解题思路。</p>
+                <span v-else class="h99-hint-locked">未展开</span>
               </div>
 
               <!-- Level 2 -->
               <div class="h99-hint-tier" :class="{ 'is-revealed': currentHintLevel >= 2 }">
                 <div class="h99-hint-tier-head">
                   <span class="h99-tier-num">L2</span>
-                  <span class="h99-tier-name">推荐类型签名</span>
+                  <span class="h99-tier-name">签名</span>
                 </div>
                 <div v-if="currentHintLevel >= 2" class="h99-hint-sig-wrap">
                   <code class="h99-hint-sig">{{ activeProblem.hints.signature }}</code>
                 </div>
-                <p v-else class="h99-hint-locked">按需展开函数类型签名约束。</p>
+                <span v-else class="h99-hint-locked">未展开</span>
               </div>
 
               <!-- Level 3 -->
               <div class="h99-hint-tier" :class="{ 'is-revealed': currentHintLevel >= 3 }">
                 <div class="h99-hint-tier-head">
                   <span class="h99-tier-num">L3</span>
-                  <span class="h99-tier-name">关键函数与切入点</span>
+                  <span class="h99-tier-name">关键函数</span>
                 </div>
                 <div v-if="currentHintLevel >= 3" class="h99-keyword-list">
                   <code
@@ -2271,10 +2251,10 @@ const solutionComparison = computed(() => {
                     v-if="activeProblem.hints.keywords.length === 0"
                     class="h99-hint-locked"
                   >
-                    本题以代数类型构造或模式匹配为主，无需特定标准库函数。
+                    以代数类型构造或模式匹配为主
                   </span>
                 </div>
-                <p v-else class="h99-hint-locked">卡住时再查看常用 Prelude / Base 组合子提示。</p>
+                <span v-else class="h99-hint-locked">未展开</span>
               </div>
             </div>
           </section>
@@ -2288,17 +2268,9 @@ const solutionComparison = computed(() => {
             <div class="h99-solutions-toggle-bar">
               <div class="h99-card-head-left">
                 <h3 class="h99-card-title">
-                  <Sparkles :size="16" />
-                  <span>社区多解法对照</span>
+                  <Sparkles :size="15" />
+                  <span>社区解法<template v-if="activeProblem.solutionCount > 0"> · {{ activeProblem.solutionCount }}</template></span>
                 </h3>
-                <span class="h99-save-hint">
-                  <template v-if="activeProblem.solutionCount > 0">
-                    收录 {{ activeProblem.solutionCount }} 种典型 Haskell 风格写法（递归 / 折叠 / Point-free 等）
-                  </template>
-                  <template v-else>
-                    概念思考题，无单一标准代码答案
-                  </template>
-                </span>
               </div>
 
               <button
@@ -2306,17 +2278,9 @@ const solutionComparison = computed(() => {
                 class="h99-btn h99-btn--outline"
                 @click="solutionsOpen = !solutionsOpen"
               >
-                <EyeOff v-if="solutionsOpen" :size="14" />
-                <Eye v-else :size="14" />
-                <span>
-                  {{
-                    solutionsOpen
-                      ? '收起社区解法'
-                      : activeProblem.solutionCount > 0
-                        ? `查看社区多解法对照 (${activeProblem.solutionCount} 种)`
-                        : '查看题解说明'
-                  }}
-                </span>
+                <EyeOff v-if="solutionsOpen" :size="13" />
+                <Eye v-else :size="13" />
+                <span>{{ solutionsOpen ? '收起解法' : '展开解法' }}</span>
               </button>
             </div>
 
@@ -2619,7 +2583,7 @@ const solutionComparison = computed(() => {
   width: 100%;
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: clamp(1.25rem, 2.5vw, 2rem) clamp(1rem, 2.4vw, 1.5rem) 4rem;
+  padding: clamp(0.85rem, 1.6vw, 1.1rem) clamp(1rem, 2.4vw, 1.5rem) 3.5rem;
   color: var(--ink-primary);
   font-family: var(--font-sans);
   box-sizing: border-box;
@@ -2640,63 +2604,48 @@ const solutionComparison = computed(() => {
   white-space: nowrap;
 }
 
-/* Editorial Hero Banner */
+/* Compact Horizontal Header Bar */
 .h99-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
-  gap: 1.4rem;
-  align-items: end;
-  padding-bottom: 1.35rem;
-  margin-bottom: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.65rem;
+  margin-bottom: 0.7rem;
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.h99-eyebrow {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  letter-spacing: 0.04em;
-  color: var(--accent);
-  font-weight: 600;
-  margin-bottom: 0.4rem;
-}
-
 .h99-title {
-  margin: 0 0 0.45rem;
+  margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+  font-size: clamp(1.35rem, 2.2vw, 1.65rem);
   font-weight: 600;
-  line-height: 1.18;
+  line-height: 1.2;
   letter-spacing: -0.01em;
   color: var(--ink-primary);
 }
 
-.h99-subtitle {
-  margin: 0;
-  max-width: 64ch;
-  font-size: 0.92rem;
-  line-height: 1.66;
-  color: var(--ink-secondary);
-}
-
-/* Slim Hairline Progress & Quick Actions (De-KPI) */
+/* Inline Progress & Compact Quick Actions */
 .h99-hero-side {
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
 }
 
 .h99-progress-inline {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.28rem;
+  min-width: 158px;
 }
 
 .h99-progress-row {
   display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  font-size: 0.82rem;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
   color: var(--ink-secondary);
 }
 
@@ -2705,18 +2654,8 @@ const solutionComparison = computed(() => {
   font-weight: 600;
 }
 
-.h99-progress-sep {
-  opacity: 0.45;
-}
-
 .h99-progress-muted {
-  font-size: 0.76rem;
-  color: var(--ink-muted);
-}
-
-.h99-progress-pct {
-  margin-left: auto;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   color: var(--ink-muted);
 }
 
@@ -2739,51 +2678,33 @@ const solutionComparison = computed(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
-}
-
-.h99-kbd-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.24rem;
-  font-size: 0.71rem;
-  color: var(--ink-muted);
-}
-
-.h99-kbd-hint kbd {
-  padding: 0.04rem 0.32rem;
-  border-radius: 3px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-elevated);
-  color: var(--ink-secondary);
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
+  gap: 0.4rem;
 }
 
 /* Filter Bar */
 .h99-filters-bar {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  margin-bottom: 1.25rem;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
 }
 
 .h99-cat-scroll {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.36rem;
 }
 
 .h99-cat-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.4rem 0.78rem;
+  gap: 0.35rem;
+  padding: 0.26rem 0.65rem;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--ink-secondary);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
   transition:
@@ -2807,27 +2728,27 @@ const solutionComparison = computed(() => {
 
 .h99-pill-count {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
-  opacity: 0.85;
+  font-size: 0.7rem;
+  opacity: 0.82;
 }
 
 .h99-subfilters {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.6rem;
   flex-wrap: wrap;
 }
 
 .h99-search-wrap {
   position: relative;
-  flex: 1 1 260px;
-  max-width: 440px;
+  flex: 1 1 240px;
+  max-width: 380px;
 }
 
 .h99-search-icon {
   position: absolute;
-  left: 0.75rem;
+  left: 0.7rem;
   top: 50%;
   transform: translateY(-50%);
   color: var(--ink-muted);
@@ -2836,13 +2757,13 @@ const solutionComparison = computed(() => {
 
 .h99-search-input {
   width: 100%;
-  padding: 0.5rem 2.1rem 0.5rem 2.2rem;
+  padding: 0.38rem 2rem 0.38rem 2.1rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   outline: none;
   transition: border-color 0.16s ease;
 }
@@ -2857,14 +2778,14 @@ const solutionComparison = computed(() => {
 
 .h99-search-clear {
   position: absolute;
-  right: 0.5rem;
+  right: 0.45rem;
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border: none;
   background: transparent;
   color: var(--ink-muted);
@@ -2880,18 +2801,18 @@ const solutionComparison = computed(() => {
 .h99-filter-group {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.45rem;
   flex-wrap: wrap;
 }
 
 .h99-select {
-  padding: 0.48rem 0.75rem;
+  padding: 0.36rem 0.65rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   cursor: pointer;
   outline: none;
 }
@@ -2909,12 +2830,12 @@ const solutionComparison = computed(() => {
 }
 
 .h99-seg-btn {
-  padding: 0.34rem 0.68rem;
+  padding: 0.26rem 0.6rem;
   border: none;
   border-radius: calc(var(--radius-md) - 2px);
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
@@ -2930,12 +2851,12 @@ const solutionComparison = computed(() => {
   display: none;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.46rem 0.78rem;
+  padding: 0.36rem 0.7rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--accent-border);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2943,15 +2864,15 @@ const solutionComparison = computed(() => {
 /* Split Layout */
 .h99-layout {
   display: grid;
-  grid-template-columns: 316px minmax(0, 1fr);
-  gap: 1.25rem;
+  grid-template-columns: 296px minmax(0, 1fr);
+  gap: 1rem;
   align-items: start;
 }
 
 /* Left Rail */
 .h99-rail {
   position: sticky;
-  top: calc(var(--header-height) + 16px);
+  top: calc(var(--header-height) + 12px);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -2959,17 +2880,17 @@ const solutionComparison = computed(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--header-height) - 36px);
+  max-height: calc(100vh - var(--header-height) - 24px);
 }
 
 .h99-rail-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.72rem 0.95rem;
+  padding: 0.52rem 0.85rem;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   color: var(--ink-secondary);
 }
 
@@ -3010,8 +2931,8 @@ const solutionComparison = computed(() => {
   width: 100%;
   display: flex;
   align-items: flex-start;
-  gap: 0.65rem;
-  padding: 0.72rem 0.9rem;
+  gap: 0.55rem;
+  padding: 0.56rem 0.8rem;
   border: none;
   border-left: 3px solid transparent;
   background: transparent;
@@ -3116,14 +3037,14 @@ const solutionComparison = computed(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
+  gap: 0.85rem;
 }
 
 .h99-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: clamp(1rem, 2.2vw, 1.5rem);
+  padding: clamp(0.85rem, 1.6vw, 1.15rem);
   box-shadow: var(--shadow-paper);
   min-width: 0;
 }
@@ -3133,9 +3054,9 @@ const solutionComparison = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.65rem;
   flex-wrap: wrap;
-  margin-bottom: 0.9rem;
+  margin-bottom: 0.6rem;
 }
 
 .h99-badges {
@@ -3147,28 +3068,25 @@ const solutionComparison = computed(() => {
 
 .h99-num-badge {
   font-family: var(--font-mono);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  padding: 0.22rem 0.56rem;
+  padding: 0.16rem 0.48rem;
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--accent-contrast);
 }
 
 .h99-cat-badge {
-  font-size: 0.78rem;
+  font-size: 0.77rem;
   font-weight: 500;
-  padding: 0.22rem 0.58rem;
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--ink-secondary);
+  color: var(--ink-muted);
 }
 
 .h99-diff-badge {
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 0.22rem 0.55rem;
+  padding: 0.14rem 0.44rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   color: var(--ink-secondary);
@@ -3193,9 +3111,9 @@ const solutionComparison = computed(() => {
 }
 
 .h99-kind-badge {
-  font-size: 0.74rem;
+  font-size: 0.71rem;
   font-weight: 600;
-  padding: 0.22rem 0.56rem;
+  padding: 0.14rem 0.44rem;
   border-radius: var(--radius-sm);
 }
 
@@ -3212,7 +3130,7 @@ const solutionComparison = computed(() => {
 .h99-topbar-actions {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
   flex-wrap: wrap;
 }
 
@@ -3227,8 +3145,8 @@ const solutionComparison = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border: none;
   background: var(--bg-surface);
   color: var(--ink-secondary);
@@ -3252,13 +3170,13 @@ const solutionComparison = computed(() => {
 .h99-status-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.36rem;
-  padding: 0.38rem 0.72rem;
+  gap: 0.32rem;
+  padding: 0.3rem 0.62rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--ink-primary);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.16s ease;
@@ -3278,12 +3196,12 @@ const solutionComparison = computed(() => {
 .h99-wiki-link {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.38rem 0.65rem;
+  gap: 0.25rem;
+  padding: 0.3rem 0.56rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   color: var(--ink-secondary);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   text-decoration: none;
   transition: border-color 0.15s ease, color 0.15s ease;
 }
@@ -3294,57 +3212,39 @@ const solutionComparison = computed(() => {
 }
 
 .h99-problem-title {
-  margin: 0 0 1rem;
+  margin: 0 0 0.65rem;
   font-family: var(--font-display);
-  font-size: clamp(1.35rem, 2.4vw, 1.78rem);
+  font-size: clamp(1.2rem, 2vw, 1.48rem);
   font-weight: 500;
-  line-height: 1.28;
+  line-height: 1.26;
   color: var(--ink-primary);
 }
 
 /* Chinese Guidance Callout */
 .h99-zh-guide {
-  padding: 0.85rem 1rem;
+  padding: 0.58rem 0.88rem;
   border-left: 3px solid var(--accent);
   background: var(--accent-soft);
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  margin-bottom: 1rem;
-}
-
-.h99-zh-label {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--accent);
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.65rem;
 }
 
 .h99-zh-guide p {
   margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.68;
+  font-size: 0.89rem;
+  line-height: 1.6;
   color: var(--ink-primary);
 }
 
 /* English Original Description */
 .h99-en-desc {
-  margin-bottom: 1rem;
-}
-
-.h99-section-micro-label {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--ink-muted);
-  margin-bottom: 0.38rem;
+  margin-bottom: 0.65rem;
 }
 
 .h99-en-text {
   margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.72;
+  font-size: 0.87rem;
+  line-height: 1.62;
   color: var(--ink-secondary);
   white-space: pre-line;
 }
@@ -3411,7 +3311,7 @@ const solutionComparison = computed(() => {
 
 /* Code Blocks */
 .h99-code-section {
-  margin-top: 0.95rem;
+  margin-top: 0.65rem;
   border-radius: var(--radius-md);
   overflow: hidden;
   border: 1px solid var(--border-code);
@@ -3424,7 +3324,7 @@ const solutionComparison = computed(() => {
   justify-content: space-between;
   gap: 0.5rem;
   flex-wrap: wrap;
-  padding: 0.5rem 0.8rem;
+  padding: 0.36rem 0.72rem;
   background: var(--bg-code-header);
   border-bottom: 1px solid var(--border-code);
 }
@@ -3432,28 +3332,28 @@ const solutionComparison = computed(() => {
 .h99-code-title {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.36rem;
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: var(--ink-code-muted);
 }
 
 .h99-code-header-actions {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.36rem;
 }
 
 .h99-code-action {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.25rem 0.55rem;
+  gap: 0.26rem;
+  padding: 0.2rem 0.5rem;
   border-radius: var(--radius-sm);
   border: 1px solid rgba(232, 236, 242, 0.16);
   background: transparent;
   color: var(--ink-code);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
@@ -3476,11 +3376,11 @@ const solutionComparison = computed(() => {
 
 .h99-code-pre {
   margin: 0;
-  padding: 0.9rem 1rem;
+  padding: 0.68rem 0.9rem;
   overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: 0.82rem;
-  line-height: 1.62;
+  font-size: 0.81rem;
+  line-height: 1.56;
   color: var(--ink-code);
 }
 
@@ -3489,15 +3389,15 @@ const solutionComparison = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.65rem;
   flex-wrap: wrap;
-  margin-bottom: 0.85rem;
+  margin-bottom: 0.65rem;
 }
 
 .h99-card-head-left {
   display: flex;
   align-items: baseline;
-  gap: 0.65rem;
+  gap: 0.55rem;
   flex-wrap: wrap;
 }
 
@@ -3505,21 +3405,16 @@ const solutionComparison = computed(() => {
   margin: 0;
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  font-size: 0.98rem;
+  gap: 0.4rem;
+  font-size: 0.94rem;
   font-weight: 700;
   color: var(--ink-primary);
-}
-
-.h99-save-hint {
-  font-size: 0.76rem;
-  color: var(--ink-muted);
 }
 
 .h99-editor-tools {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
   flex-wrap: wrap;
 }
 
@@ -3538,14 +3433,14 @@ const solutionComparison = computed(() => {
 .h99-textarea {
   display: block;
   width: 100%;
-  min-height: 168px;
-  padding: 0.95rem 1rem;
+  min-height: 132px;
+  padding: 0.72rem 0.9rem;
   border: none;
   background: transparent;
   color: var(--ink-code);
   font-family: var(--font-mono);
-  font-size: 0.84rem;
-  line-height: 1.65;
+  font-size: 0.83rem;
+  line-height: 1.6;
   resize: vertical;
   outline: none;
   tab-size: 2;
@@ -3553,21 +3448,21 @@ const solutionComparison = computed(() => {
 
 .h99-textarea::placeholder {
   color: var(--ink-code-muted);
-  opacity: 0.75;
+  opacity: 0.72;
 }
 
 .h99-verify-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.65rem;
   flex-wrap: wrap;
-  margin-top: 0.85rem;
+  margin-top: 0.65rem;
 }
 
 .h99-engine-pill {
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: var(--ink-muted);
 }
 
@@ -3576,12 +3471,12 @@ const solutionComparison = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
-  padding: 0.48rem 0.9rem;
+  gap: 0.36rem;
+  padding: 0.38rem 0.78rem;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   font-family: var(--font-sans);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -3617,8 +3512,8 @@ const solutionComparison = computed(() => {
   border-color: var(--border-subtle);
   color: var(--ink-primary);
   font-weight: 500;
-  padding: 0.38rem 0.7rem;
-  font-size: 0.78rem;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.76rem;
 }
 
 .h99-btn--subtle:hover:not(:disabled) {
@@ -3880,11 +3775,11 @@ const solutionComparison = computed(() => {
 .h99-hints-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: 0.65rem;
 }
 
 .h99-hint-tier {
-  padding: 0.85rem 0.9rem;
+  padding: 0.65rem 0.8rem;
   border-radius: var(--radius-md);
   border: 1px dashed var(--border-strong);
   background: var(--bg-canvas);
@@ -3900,8 +3795,8 @@ const solutionComparison = computed(() => {
 .h99-hint-tier-head {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  margin-bottom: 0.5rem;
+  gap: 0.42rem;
+  margin-bottom: 0.35rem;
 }
 
 .h99-tier-num {
@@ -3933,10 +3828,12 @@ const solutionComparison = computed(() => {
 }
 
 .h99-hint-locked {
+  display: inline-block;
   margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.55;
+  font-size: 0.75rem;
+  line-height: 1.4;
   color: var(--ink-muted);
+  opacity: 0.78;
 }
 
 .h99-hint-sig-wrap {
@@ -4240,8 +4137,8 @@ const solutionComparison = computed(() => {
 /* Responsive Breakpoints (Tablet & Mobile 390px) */
 @media (max-width: 980px) {
   .h99-hero {
-    grid-template-columns: 1fr;
-    gap: 1rem;
+    align-items: flex-start;
+    gap: 0.65rem;
   }
 
   .h99-layout,
@@ -4312,10 +4209,6 @@ const solutionComparison = computed(() => {
 
   .h99-cross-label {
     padding-top: 0;
-  }
-
-  .h99-kbd-hint {
-    display: none;
   }
 }
 
@@ -4436,14 +4329,14 @@ const solutionComparison = computed(() => {
 .h99-breakdown-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
-  margin-left: 0.25rem;
-  padding: 0.14rem 0.42rem;
+  gap: 0.18rem;
+  margin-left: auto;
+  padding: 0.1rem 0.38rem;
   border-radius: 4px;
   border: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--ink-muted);
-  font-size: 0.71rem;
+  font-size: 0.7rem;
   font-family: var(--font-sans);
   cursor: pointer;
   transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;

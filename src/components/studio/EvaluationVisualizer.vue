@@ -11,7 +11,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Filter,
   GitBranch,
   Infinity as InfinityIcon,
   Layers,
@@ -137,11 +136,6 @@ const activeStageIndex = computed<number>(() => {
   return byRange !== -1 ? byRange : 0;
 });
 
-const activeStage = computed<CompositeStage | null>(() => {
-  if (!hasCompositeStages.value) return null;
-  return compositeStages.value[activeStageIndex.value] ?? null;
-});
-
 const activeVizKind = computed<VizKind>(
   () => activeStep.value?.stepVizKind ?? props.result?.vizKind ?? 'generic',
 );
@@ -195,11 +189,11 @@ const isScanFold = computed(() => {
 
 const foldHeaderLabel = computed(() => {
   if (isScanFold.value) {
-    return activeVizKind.value === 'foldr' ? '← scanr 右扫描流' : '→ scanl 左扫描流';
+    return activeVizKind.value === 'foldr' ? 'scanr 右扫描' : 'scanl 左扫描';
   }
-  if (foldVariant.value === 'foldr') return '← foldr 右结合';
-  if (foldVariant.value === 'foldl-strict') return "→ foldl' 严格 WHNF";
-  return '→ foldl 左结合 Thunk 链';
+  if (foldVariant.value === 'foldr') return 'foldr 右结合';
+  if (foldVariant.value === 'foldl-strict') return "foldl' 严格 WHNF";
+  return 'foldl 左结合 Thunk';
 });
 
 const predicateVerdict = computed<'pass' | 'reject' | 'neutral'>(() => {
@@ -286,7 +280,7 @@ interface ParsedContainerToken {
 function parseContainerToken(raw: string): ParsedContainerToken {
   const trimmed = raw.trim();
   if (trimmed === 'Nothing') {
-    return { wrapper: 'Nothing', inner: '∅ 空值短路', tone: 'short-circuit' };
+    return { wrapper: 'Nothing', inner: '∅', tone: 'short-circuit' };
   }
   const justMatch = trimmed.match(/^Just\s+(.+)$/);
   if (justMatch) {
@@ -831,72 +825,54 @@ onUnmounted(() => {
   <section class="ev-root" aria-label="Evaluation Visualizer 求值可视化">
     <!-- Empty State -->
     <div v-if="!result" class="ev-state-card ev-state-card--empty">
-      <div class="ev-state-icon">
-        <Sparkles :size="18" />
+      <div class="ev-state-head">
+        <div class="ev-state-icon">
+          <Sparkles :size="15" />
+        </div>
+        <h3 class="ev-state-title">求值可视化</h3>
       </div>
-      <h3 class="ev-state-title">函数式求值可视化</h3>
       <p class="ev-state-desc">
-        点击顶部「运行」或按 <kbd>Ctrl+Enter</kbd> 启动求值可视化，逐步观看 Haskell 多阶段数据流与等式归约。
+        按 <kbd>Ctrl+Enter</kbd> 运行表达式，逐步查看数据流与等式归约。
       </p>
       <div class="ev-hint-chips">
-        <span class="ev-hint-chip">map (\(a,b) -&gt; a+b) (zip [1,2,3] [10,20,30])</span>
-        <span class="ev-hint-chip">sum . map (*2) . filter even $ [1..6]</span>
         <span class="ev-hint-chip">filter even [1..6]</span>
-        <span class="ev-hint-chip">take 4 . reverse $ [1..6]</span>
+        <span class="ev-hint-chip">sum . map (*2) . filter even $ [1..6]</span>
         <span class="ev-hint-chip">Just 5 &gt;&gt;= \x -&gt; Just (x*2)</span>
       </div>
     </div>
 
     <!-- Error / Diagnostic State -->
     <div v-else-if="!result.ok" class="ev-state-card ev-state-card--error" role="alert">
-      <div class="ev-state-icon ev-state-icon--error">
-        <AlertTriangle :size="18" />
+      <div class="ev-state-head">
+        <div class="ev-state-icon ev-state-icon--error">
+          <AlertTriangle :size="15" />
+        </div>
+        <h3 class="ev-state-title">求值中断 · {{ result.diagnostics.length || 1 }} 处错误</h3>
       </div>
-      <h3 class="ev-state-title">求值中断 · 发现 {{ result.diagnostics.length || 1 }} 处问题</h3>
       <p v-if="result.diagnostics[0]" class="ev-error-preview">
         <span class="ev-error-loc">
-          第 {{ result.diagnostics[0].line }} 行第 {{ result.diagnostics[0].column }} 列
+          L{{ result.diagnostics[0].line }}:{{ result.diagnostics[0].column }}
         </span>
         <span class="ev-error-msg">{{ result.diagnostics[0].message }}</span>
       </p>
       <p class="ev-state-desc">
-        请前往右侧「结果与解释」或底部「Problems」面板查看详细诊断，点击条目即可直接跳转并聚焦至代码出错位置。
+        详见底部「Problems」面板，点击条目可定位源码。
       </p>
     </div>
 
     <!-- Active Evaluation Visualizer -->
     <div v-else class="ev-shell">
-      <!-- Compact Stage Header -->
-      <header class="ev-header">
-        <div class="ev-header-main">
-          <span class="ev-kind-pill">{{ vizMeta.tag }}</span>
-          <div class="ev-header-titles">
-            <h3 class="ev-title">{{ result.vizTitle || vizMeta.label }}</h3>
-            <p v-if="result.vizSubtitle" class="ev-subtitle">{{ result.vizSubtitle }}</p>
-          </div>
-        </div>
-        <div class="ev-header-meta">
-          <span v-if="result.inferredType" class="ev-type-pill" :title="result.inferredType">
-            :: {{ result.inferredType }}
-          </span>
-        </div>
-      </header>
-
-      <!-- Top Composite Stage Ribbon (多阶段数据流总览条) -->
+      <!-- Unified Top Header: Composite Stage Ribbon OR Compact Single-Stage Header -->
       <nav
         v-if="hasCompositeStages"
         class="ev-stage-ribbon"
-        aria-label="多阶段数据流总览条"
+        aria-label="多阶段数据流"
       >
-        <div class="ev-ribbon-head">
-          <span class="ev-ribbon-kicker">
-            <Workflow :size="11" /> 多阶段数据流
-          </span>
-          <span class="ev-ribbon-counter">
-            Stage {{ activeStageIndex + 1 }} / {{ compositeStages.length }}
-          </span>
-        </div>
-        <div ref="ribbonTrackRef" class="ev-ribbon-track">
+        <div
+          ref="ribbonTrackRef"
+          class="ev-ribbon-track"
+          :class="{ 'is-scrollable': compositeStages.length >= 5 }"
+        >
           <template v-for="(stage, idx) in compositeStages" :key="stage.id">
             <button
               type="button"
@@ -910,7 +886,7 @@ onUnmounted(() => {
               @click="jumpToStage(stage)"
             >
               <div class="ev-stage-chip-top">
-                <span class="ev-stage-chip-num">S{{ idx + 1 }}</span>
+                <span class="ev-stage-chip-num">{{ idx + 1 }}</span>
                 <span class="ev-stage-chip-name">{{ stage.name || stage.label }}</span>
                 <Check
                   v-if="idx < activeStageIndex"
@@ -924,7 +900,7 @@ onUnmounted(() => {
             </button>
             <ArrowRight
               v-if="idx < compositeStages.length - 1"
-              :size="12"
+              :size="11"
               class="ev-ribbon-arrow"
               aria-hidden="true"
             />
@@ -932,26 +908,18 @@ onUnmounted(() => {
         </div>
       </nav>
 
+      <header v-else class="ev-header-compact">
+        <span class="ev-kind-pill">{{ vizMeta.tag }}</span>
+        <h3 class="ev-title">{{ result.vizTitle || vizMeta.label }}</h3>
+      </header>
+
       <!-- GSAP Visual Stage -->
       <div v-if="currentStep" ref="stageRef" class="ev-stage" :data-viz-kind="activeVizKind">
-        <!-- Active composite stage micro-strip -->
-        <div v-if="activeStage" class="ev-active-stage-bar">
-          <span class="ev-active-stage-badge">
-            Stage {{ activeStageIndex + 1 }} · {{ activeStage.label || activeStage.name }}
-          </span>
-          <span class="ev-active-stage-io" :title="`${activeStage.inputSummary} → ${activeStage.outputSummary}`">
-            {{ activeStage.inputSummary }} → {{ activeStage.outputSummary }}
-          </span>
-        </div>
-
         <!-- 1. MAP / CONCATMAP STAGE -->
         <div v-if="activeVizKind === 'map'" class="viz-layout viz-layout--lanes">
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>输入列表 Input</span>
-              <span v-if="currentStep.inputItems" class="viz-lane-count">
-                {{ currentStep.inputItems.length }} 项
-              </span>
+              <span>输入</span>
             </div>
             <div
               class="viz-list-shell"
@@ -981,7 +949,7 @@ onUnmounted(() => {
                     <Check :size="10" />
                   </span>
                 </div>
-                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">空列表</span>
+                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -989,33 +957,27 @@ onUnmounted(() => {
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-chamber viz-chamber--map">
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">
-                {{ isConcatMapStep ? '映射并展平节点 (concatMap)' : '函数映射节点' }}
-              </span>
-              <span class="viz-op-badge">{{ currentStep.operatorLabel || 'f' }}</span>
-            </div>
-            <div v-if="currentStep.transformDetail" class="viz-transform-pill">
+            <span class="viz-op-badge">
+              {{ currentStep.operatorLabel || (isConcatMapStep ? 'concatMap' : 'f') }}
+            </span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
               {{ currentStep.transformDetail }}
-            </div>
-            <div v-else class="viz-chamber-muted">{{ currentStep.title }}</div>
+            </span>
+            <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
           </div>
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>{{ isConcatMapStep ? '展平结果 Output' : '结果列表 Output' }}</span>
-              <span v-if="currentStep.outputItems" class="viz-lane-count">
-                {{ currentStep.outputItems.length }} 项
-              </span>
+              <span>{{ isConcatMapStep ? '展平输出' : '输出' }}</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1038,7 +1000,7 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                 </div>
-                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">待生成…</span>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1049,8 +1011,7 @@ onUnmounted(() => {
         <div v-else-if="activeVizKind === 'filter'" class="viz-layout viz-layout--lanes">
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>输入列表 Input</span>
-              <span class="viz-lane-count">{{ currentStep.inputItems?.length ?? 0 }} 项</span>
+              <span>输入</span>
             </div>
             <div
               class="viz-list-shell"
@@ -1081,6 +1042,7 @@ onUnmounted(() => {
                     <X :size="9" />
                   </span>
                 </div>
+                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1088,7 +1050,7 @@ onUnmounted(() => {
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div
@@ -1098,40 +1060,32 @@ onUnmounted(() => {
               'viz-chamber--reject': predicateVerdict === 'reject',
             }"
           >
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">
-                <Filter :size="11" /> 谓词判定门
-              </span>
-              <span class="viz-op-badge">{{ currentStep.operatorLabel || 'p' }}</span>
-            </div>
-            <div class="viz-verdict-row">
-              <span v-if="currentStep.transformDetail" class="viz-transform-pill">
-                {{ currentStep.transformDetail }}
-              </span>
-              <span
-                v-if="predicateVerdict === 'pass'"
-                class="viz-verdict-badge viz-verdict-badge--pass"
-              >
-                True ✓ 通过
-              </span>
-              <span
-                v-else-if="predicateVerdict === 'reject'"
-                class="viz-verdict-badge viz-verdict-badge--reject"
-              >
-                False × 剔除
-              </span>
-            </div>
+            <span class="viz-op-badge">{{ currentStep.operatorLabel || 'p' }}</span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
+              {{ currentStep.transformDetail }}
+            </span>
+            <span
+              v-if="predicateVerdict === 'pass'"
+              class="viz-verdict-badge viz-verdict-badge--pass"
+            >
+              ✓ 通过
+            </span>
+            <span
+              v-else-if="predicateVerdict === 'reject'"
+              class="viz-verdict-badge viz-verdict-badge--reject"
+            >
+              × 剔除
+            </span>
           </div>
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>通过列表 Output</span>
-              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
+              <span>输出</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1154,7 +1108,7 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                 </div>
-                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">尚未通过项…</span>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1168,10 +1122,7 @@ onUnmounted(() => {
         >
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>
-                {{ hasTertiaryItems ? '三轨对齐配对 (A ∥ B ∥ C)' : '双输入对齐配对 (List A ∥ List B)' }}
-              </span>
-              <span class="viz-lane-count">{{ zipTuples.length }} 组</span>
+              <span>对齐</span>
             </div>
             <div
               class="viz-zip-grid"
@@ -1208,42 +1159,30 @@ onUnmounted(() => {
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-chamber viz-chamber--zip">
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">
-                {{
-                  activeVizKind === 'zip'
-                    ? hasTertiaryItems
-                      ? '三元组打包汇合'
-                      : '二元组打包汇合'
-                    : '二元算子汇合'
-                }}
-              </span>
-              <span class="viz-op-badge">
-                {{
-                  currentStep.operatorLabel ||
-                    (activeVizKind === 'zip' ? (hasTertiaryItems ? '(a, b, c)' : '(a, b)') : 'f')
-                }}
-              </span>
-            </div>
-            <div v-if="currentStep.transformDetail" class="viz-transform-pill">
+            <span class="viz-op-badge">
+              {{
+                currentStep.operatorLabel ||
+                  (activeVizKind === 'zip' ? (hasTertiaryItems ? '(a, b, c)' : '(a, b)') : 'f')
+              }}
+            </span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
               {{ currentStep.transformDetail }}
-            </div>
-            <div v-else class="viz-chamber-muted">{{ currentStep.title }}</div>
+            </span>
+            <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
           </div>
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>结果列表 Output</span>
-              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
+              <span>输出</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1266,7 +1205,7 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                 </div>
-                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">待汇合…</span>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1278,9 +1217,8 @@ onUnmounted(() => {
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span class="viz-lane-label-icon">
-                <Scissors :size="12" /> 序列窗口与切分边界
+                <Scissors :size="11" /> 输入
               </span>
-              <span class="viz-lane-count">{{ currentStep.inputItems?.length ?? 0 }} 项</span>
             </div>
             <div
               class="viz-list-shell"
@@ -1317,7 +1255,7 @@ onUnmounted(() => {
                     aria-hidden="true"
                   />
                 </template>
-                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">空序列</span>
+                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1325,7 +1263,7 @@ onUnmounted(() => {
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div
@@ -1335,29 +1273,21 @@ onUnmounted(() => {
               'viz-chamber--reject': predicateVerdict === 'reject',
             }"
           >
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">
-                <Scissors :size="11" /> 窗口切片算子
-              </span>
-              <span class="viz-op-badge">{{ currentStep.operatorLabel || 'slice' }}</span>
-            </div>
-            <div class="viz-verdict-row">
-              <span v-if="currentStep.transformDetail" class="viz-transform-pill">
-                {{ currentStep.transformDetail }}
-              </span>
-              <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
-            </div>
+            <span class="viz-op-badge">{{ currentStep.operatorLabel || 'slice' }}</span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
+              {{ currentStep.transformDetail }}
+            </span>
+            <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
           </div>
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>切片结果 Output</span>
-              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
+              <span>输出</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1380,7 +1310,7 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                 </div>
-                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">待截取…</span>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1402,10 +1332,7 @@ onUnmounted(() => {
 
           <div v-if="currentStep.inputItems?.length" class="viz-lane">
             <div class="viz-lane-label">
-              <span>待归约序列</span>
-              <span class="viz-lane-count">
-                {{ foldVariant === 'foldr' ? '从右端基值回代' : '从左端依次折叠' }}
-              </span>
+              <span>输入</span>
             </div>
             <div
               class="viz-list-shell"
@@ -1444,12 +1371,12 @@ onUnmounted(() => {
             }"
           >
             <div class="viz-acc-header">
-              <span class="viz-acc-label">{{ currentStep.accumulator.label || '累加器 / 归约寄存器' }}</span>
+              <span class="viz-acc-label">{{ currentStep.accumulator.label || '累加器' }}</span>
               <span
                 class="viz-acc-mode-badge"
                 :class="currentStep.accumulator.isThunk ? 'viz-badge--thunk' : 'viz-badge--whnf'"
               >
-                {{ currentStep.accumulator.isThunk ? 'Thunk 延迟链' : 'WHNF 严格值' }}
+                {{ currentStep.accumulator.isThunk ? 'Thunk' : 'WHNF' }}
               </span>
             </div>
             <div class="viz-acc-value">{{ currentStep.accumulator.value }}</div>
@@ -1460,20 +1387,16 @@ onUnmounted(() => {
 
           <!-- Current Binary Reduction Box -->
           <div v-if="currentStep.transformDetail" class="viz-chamber viz-chamber--fold">
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">当前二元归约</span>
-              <span v-if="currentStep.operatorLabel" class="viz-op-badge">
-                {{ currentStep.operatorLabel }}
-              </span>
-            </div>
-            <div class="viz-transform-pill">{{ currentStep.transformDetail }}</div>
+            <span v-if="currentStep.operatorLabel" class="viz-op-badge">
+              {{ currentStep.operatorLabel }}
+            </span>
+            <span class="viz-transform-pill">{{ currentStep.transformDetail }}</span>
           </div>
 
           <!-- Optional Output Lane for scanl / scanr -->
           <div v-if="currentStep.outputItems?.length" class="viz-lane">
             <div class="viz-lane-label">
-              <span>{{ isScanFold ? '扫描输出流 Scan Output' : '归约输出 Output' }}</span>
-              <span class="viz-lane-count">{{ currentStep.outputItems.length }} 项</span>
+              <span>{{ isScanFold ? '扫描输出' : '输出' }}</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1507,11 +1430,7 @@ onUnmounted(() => {
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span class="viz-lane-label-icon">
-                <ArrowUpDown :size="12" />
-                {{ currentStep.secondaryItems?.length ? '输入序列 (List A ++ List B)' : '原始序列 Input' }}
-              </span>
-              <span class="viz-lane-count">
-                {{ (currentStep.inputItems?.length ?? 0) + (currentStep.secondaryItems?.length ?? 0) }} 项
+                <ArrowUpDown :size="11" /> 输入
               </span>
             </div>
             <div
@@ -1540,7 +1459,7 @@ onUnmounted(() => {
                     <X :size="9" />
                   </span>
                 </div>
-                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">空列表</span>
+                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1579,31 +1498,25 @@ onUnmounted(() => {
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-chamber viz-chamber--reorder">
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">
-                <ArrowUpDown :size="11" /> 序列重排 / 合并节点
-              </span>
-              <span class="viz-op-badge">{{ currentStep.operatorLabel || 'reorder' }}</span>
-            </div>
-            <div v-if="currentStep.transformDetail" class="viz-transform-pill">
+            <span class="viz-op-badge">{{ currentStep.operatorLabel || 'reorder' }}</span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
               {{ currentStep.transformDetail }}
-            </div>
-            <div v-else class="viz-chamber-muted">{{ currentStep.title }}</div>
+            </span>
+            <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
           </div>
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>重排结果 Output</span>
-              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
+              <span>输出</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1626,7 +1539,7 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                 </div>
-                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">重排中…</span>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1638,7 +1551,7 @@ onUnmounted(() => {
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span class="viz-lane-label-icon">
-                <Box :size="12" /> 输入容器上下文 (Context Box)
+                <Box :size="11" /> 上下文
               </span>
             </div>
             <div class="viz-context-row">
@@ -1680,41 +1593,34 @@ onUnmounted(() => {
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div
             class="viz-chamber viz-chamber--container"
             :class="{ 'viz-chamber--reject': containerShortCircuited }"
           >
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">
-                <Box :size="11" /> 上下文解包 / 映射舱
-              </span>
-              <span class="viz-op-badge">{{ currentStep.operatorLabel || '>>=' }}</span>
-            </div>
-            <div class="viz-verdict-row">
-              <span v-if="currentStep.transformDetail" class="viz-transform-pill">
-                {{ currentStep.transformDetail }}
-              </span>
-              <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
-              <span
-                v-if="containerShortCircuited"
-                class="viz-verdict-badge viz-verdict-badge--reject"
-              >
-                短路透传
-              </span>
-            </div>
+            <span class="viz-op-badge">{{ currentStep.operatorLabel || '>>=' }}</span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
+              {{ currentStep.transformDetail }}
+            </span>
+            <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
+            <span
+              v-if="containerShortCircuited"
+              class="viz-verdict-badge viz-verdict-badge--reject"
+            >
+              短路
+            </span>
           </div>
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>输出容器上下文 Output</span>
+              <span>输出</span>
             </div>
             <div class="viz-context-row">
               <template v-if="currentStep.outputItems?.length">
@@ -1728,7 +1634,7 @@ onUnmounted(() => {
                   <span class="viz-context-inner">{{ parseContainerToken(item.value).inner }}</span>
                 </div>
               </template>
-              <span v-else class="viz-empty-list">等待上下文计算…</span>
+              <span v-else class="viz-empty-list">∅</span>
             </div>
           </div>
         </div>
@@ -1748,7 +1654,7 @@ onUnmounted(() => {
                 <div class="viz-pipeline-lane-head">
                   <span class="viz-stage-idx">S{{ sIdx }}</span>
                   <span class="viz-stage-label">{{ stage.label }}</span>
-                  <span v-if="stage.active" class="viz-stage-active-dot">当前阶段</span>
+                  <span v-if="stage.active" class="viz-stage-active-dot" aria-label="当前阶段" />
                 </div>
                 <div
                   class="viz-list-shell viz-list-shell--compact"
@@ -1775,7 +1681,7 @@ onUnmounted(() => {
                       <span class="viz-token-val">{{ item.value }}</span>
                       <span v-if="item.mappedValue" class="viz-token-mapped">→{{ item.mappedValue }}</span>
                     </div>
-                    <span v-if="!stage.items.length" class="viz-empty-list">等待流入…</span>
+                    <span v-if="!stage.items.length" class="viz-empty-list">∅</span>
                   </div>
                   <span class="viz-bracket">]</span>
                 </div>
@@ -1784,13 +1690,13 @@ onUnmounted(() => {
                 v-if="sIdx < currentStep.pipelineStages.length - 1"
                 class="viz-flow-connector viz-flow-connector--tight"
               >
-                <ArrowDown :size="12" class="viz-flow-arrow" />
+                <ArrowDown :size="11" class="viz-flow-arrow" />
               </div>
             </div>
           </template>
           <template v-else>
             <div v-if="currentStep.inputItems?.length" class="viz-lane">
-              <div class="viz-lane-label"><span>输入列表</span></div>
+              <div class="viz-lane-label"><span>输入</span></div>
               <div
                 class="viz-list-shell viz-list-shell--compact"
                 :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
@@ -1816,7 +1722,7 @@ onUnmounted(() => {
               </div>
             </div>
             <div v-if="currentStep.outputItems?.length" class="viz-lane">
-              <div class="viz-lane-label"><span>阶段输出</span></div>
+              <div class="viz-lane-label"><span>输出</span></div>
               <div
                 class="viz-list-shell viz-list-shell--compact viz-list-shell--output"
                 :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
@@ -1843,9 +1749,7 @@ onUnmounted(() => {
             </div>
           </template>
           <div v-if="currentStep.transformDetail" class="viz-chamber viz-chamber--inline">
-            <span class="viz-chamber-kicker">
-              <Workflow :size="11" /> 阶段变换
-            </span>
+            <Workflow :size="12" class="viz-chamber-icon" />
             <span class="viz-transform-pill">{{ currentStep.transformDetail }}</span>
           </div>
         </div>
@@ -1858,11 +1762,10 @@ onUnmounted(() => {
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span class="viz-lane-label-icon">
-                <InfinityIcon v-if="activeVizKind === 'take-lazy'" :size="12" />
-                <Layers v-else :size="12" />
-                {{ activeVizKind === 'take-lazy' ? '惰性生成器流 (Thunk Tail)' : '生成器数据源 (Generator)' }}
+                <InfinityIcon v-if="activeVizKind === 'take-lazy'" :size="11" />
+                <Layers v-else :size="11" />
+                {{ activeVizKind === 'take-lazy' ? '惰性流' : '生成器' }}
               </span>
-              <span class="viz-lane-count">{{ currentStep.inputItems?.length ?? 0 }} 节点</span>
             </div>
             <div
               class="viz-list-shell"
@@ -1897,7 +1800,7 @@ onUnmounted(() => {
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div
@@ -1907,28 +1810,22 @@ onUnmounted(() => {
               'viz-chamber--reject': predicateVerdict === 'reject',
             }"
           >
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">
-                {{ activeVizKind === 'take-lazy' ? '按需提取门控 (Demand)' : '守卫与投影 (Guard & Output)' }}
-              </span>
-              <span v-if="currentStep.operatorLabel" class="viz-op-badge">
-                {{ currentStep.operatorLabel }}
-              </span>
-            </div>
-            <div v-if="currentStep.transformDetail" class="viz-transform-pill">
+            <span v-if="currentStep.operatorLabel" class="viz-op-badge">
+              {{ currentStep.operatorLabel }}
+            </span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
               {{ currentStep.transformDetail }}
-            </div>
+            </span>
           </div>
 
           <div class="viz-flow-connector">
             <span class="viz-flow-line" />
-            <ArrowDown :size="13" class="viz-flow-arrow" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
           <div class="viz-lane">
             <div class="viz-lane-label">
-              <span>输出流 (Materialized Output)</span>
-              <span class="viz-lane-count">{{ currentStep.outputItems?.length ?? 0 }} 项</span>
+              <span>输出</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1951,7 +1848,7 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                 </div>
-                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">按需等待求值…</span>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1962,9 +1859,8 @@ onUnmounted(() => {
         <div v-else-if="activeVizKind === 'recursion'" class="viz-layout viz-layout--recursion">
           <div class="viz-lane-label">
             <span class="viz-lane-label-icon">
-              <GitBranch :size="12" /> 等式调用栈 (Call Stack)
+              <GitBranch :size="11" /> 调用栈
             </span>
-            <span class="viz-lane-count">{{ currentStep.callStack?.length ?? 0 }} 帧</span>
           </div>
 
           <div v-if="currentStep.callStack?.length" class="viz-callstack">
@@ -1994,7 +1890,9 @@ onUnmounted(() => {
           </div>
 
           <div v-if="currentStep.transformDetail" class="viz-chamber viz-chamber--inline">
-            <span class="viz-chamber-kicker">{{ currentStep.operatorLabel || '等式展开' }}</span>
+            <span v-if="currentStep.operatorLabel" class="viz-op-badge">
+              {{ currentStep.operatorLabel }}
+            </span>
             <span class="viz-transform-pill">{{ currentStep.transformDetail }}</span>
           </div>
         </div>
@@ -2002,13 +1900,8 @@ onUnmounted(() => {
         <!-- 11. GENERIC UNIVERSAL REDEX REDUCTION STAGE -->
         <div v-else class="viz-layout viz-layout--generic">
           <div v-if="currentStep.redex" class="viz-redex-card">
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">
-                {{ currentStep.title || '等式归约 Redex' }}
-              </span>
-              <span v-if="currentStep.operatorLabel" class="viz-op-badge">
-                {{ currentStep.operatorLabel }}
-              </span>
+            <div v-if="currentStep.operatorLabel" class="viz-redex-meta">
+              <span class="viz-op-badge">{{ currentStep.operatorLabel }}</span>
             </div>
 
             <div class="viz-redex-line">
@@ -2024,30 +1917,25 @@ onUnmounted(() => {
           </div>
 
           <div v-else class="viz-chamber viz-chamber--generic">
-            <div class="viz-chamber-head">
-              <span class="viz-chamber-kicker">{{ currentStep.title || '等式归约步骤' }}</span>
-              <span v-if="currentStep.operatorLabel" class="viz-op-badge">
-                {{ currentStep.operatorLabel }}
-              </span>
-            </div>
-            <div v-if="currentStep.transformDetail" class="viz-transform-pill">
+            <span v-if="currentStep.operatorLabel" class="viz-op-badge">
+              {{ currentStep.operatorLabel }}
+            </span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
               {{ currentStep.transformDetail }}
-            </div>
-            <div v-else class="viz-generic-expr">{{ currentStep.expression }}</div>
+            </span>
+            <span v-else class="viz-generic-expr">{{ currentStep.expression }}</span>
           </div>
 
           <div
             v-if="currentStep.redex && currentStep.transformDetail && currentStep.transformDetail !== currentStep.redex.replacement"
             class="viz-chamber viz-chamber--inline"
           >
-            <span class="viz-chamber-kicker">代换细节</span>
             <span class="viz-transform-pill">{{ currentStep.transformDetail }}</span>
           </div>
 
           <div v-if="currentStep.inputItems?.length" class="viz-lane">
             <div class="viz-lane-label">
-              <span>输入项 Input</span>
-              <span class="viz-lane-count">{{ currentStep.inputItems.length }} 项</span>
+              <span>输入</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--compact"
@@ -2074,8 +1962,7 @@ onUnmounted(() => {
 
           <div v-if="currentStep.outputItems?.length" class="viz-lane">
             <div class="viz-lane-label">
-              <span>当前值 Output</span>
-              <span class="viz-lane-count">{{ currentStep.outputItems.length }} 项</span>
+              <span>输出</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -2114,8 +2001,8 @@ onUnmounted(() => {
               :aria-label="isPlaying ? '暂停播放' : '自动播放'"
               @click="togglePlay"
             >
-              <Pause v-if="isPlaying" :size="13" />
-              <Play v-else :size="13" />
+              <Pause v-if="isPlaying" :size="12" />
+              <Play v-else :size="12" />
               <span>{{ isPlaying ? '暂停' : '播放' }}</span>
             </button>
 
@@ -2127,7 +2014,7 @@ onUnmounted(() => {
               aria-label="上一步"
               @click="handlePrev"
             >
-              <ChevronLeft :size="15" />
+              <ChevronLeft :size="14" />
             </button>
 
             <button
@@ -2138,7 +2025,7 @@ onUnmounted(() => {
               aria-label="下一步"
               @click="handleNext"
             >
-              <ChevronRight :size="15" />
+              <ChevronRight :size="14" />
             </button>
 
             <button
@@ -2149,7 +2036,7 @@ onUnmounted(() => {
               aria-label="重置"
               @click="handleReset"
             >
-              <RotateCcw :size="13" />
+              <RotateCcw :size="12" />
             </button>
           </div>
 
@@ -2203,32 +2090,33 @@ onUnmounted(() => {
             </div>
           </div>
           <span class="ev-step-counter">
-            Step {{ totalSteps > 0 ? safeStepIndex + 1 : 0 }} / {{ totalSteps }}
+            {{ totalSteps > 0 ? safeStepIndex + 1 : 0 }} / {{ totalSteps }}
           </span>
         </div>
       </div>
 
-      <!-- Current Step Expression & Pedagogical Explanation -->
+      <!-- Unified Step Expression & Explanation Footer -->
       <div v-if="currentStep" class="ev-footer-info">
         <div class="ev-expr-strip">
-          <div class="ev-expr-strip-head">
-            <span class="ev-rule-badge" :class="RULE_KIND_CLASS[currentStep.ruleKind]">
-              {{ currentStep.rule }}
-            </span>
-            <span v-if="expressionParts.detachedHighlight" class="ev-detached-hl">
-              {{ expressionParts.detachedHighlight }}
-            </span>
-          </div>
+          <span class="ev-rule-badge" :class="RULE_KIND_CLASS[currentStep.ruleKind]">
+            {{ currentStep.rule }}
+          </span>
           <code class="ev-expr-code">
             <span>{{ expressionParts.before }}</span>
             <mark v-if="expressionParts.match" class="ev-expr-highlight">{{ expressionParts.match }}</mark>
             <span>{{ expressionParts.after }}</span>
           </code>
+          <span v-if="expressionParts.detachedHighlight" class="ev-detached-hl">
+            {{ expressionParts.detachedHighlight }}
+          </span>
         </div>
 
         <div class="ev-explanation-box">
-          <div class="ev-explanation-title">{{ currentStep.title }}</div>
-          <p class="ev-explanation-text">{{ currentStep.explanation }}</p>
+          <p class="ev-explanation-text">
+            <strong v-if="currentStep.title" class="ev-explanation-lead">{{ currentStep.title }}</strong>
+            <span v-if="currentStep.title && currentStep.explanation" class="ev-explanation-sep">·</span>
+            <span>{{ currentStep.explanation }}</span>
+          </p>
         </div>
       </div>
     </div>
@@ -2251,8 +2139,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.65rem;
-  padding: 1.15rem 1.1rem;
+  gap: 0.5rem;
+  padding: 0.9rem 0.95rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -2264,15 +2152,22 @@ onUnmounted(() => {
   background: var(--semantic-error-soft);
 }
 
+.ev-state-head {
+  display: flex;
+  align-items: center;
+  gap: 0.46rem;
+}
+
 .ev-state-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent);
+  flex-shrink: 0;
 }
 
 .ev-state-icon--error {
@@ -2282,7 +2177,7 @@ onUnmounted(() => {
 
 .ev-state-title {
   margin: 0;
-  font-size: 0.92rem;
+  font-size: 0.86rem;
   font-weight: 650;
   color: var(--ink-primary);
   line-height: 1.3;
@@ -2290,8 +2185,8 @@ onUnmounted(() => {
 
 .ev-state-desc {
   margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.55;
+  font-size: 0.77rem;
+  line-height: 1.48;
   color: var(--ink-secondary);
 }
 
@@ -2357,91 +2252,49 @@ onUnmounted(() => {
 .ev-shell {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.44rem;
   min-width: 0;
 }
 
-.ev-header {
+.ev-header-compact {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 24px;
   min-width: 0;
-}
-
-.ev-header-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  min-width: 0;
-  flex: 1;
 }
 
 .ev-kind-pill {
   flex-shrink: 0;
-  margin-top: 1px;
-  padding: 0.16rem 0.44rem;
+  padding: 0.12rem 0.4rem;
   border-radius: 4px;
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 0.65rem;
+  font-size: 0.64rem;
   font-weight: 700;
+  line-height: 1.2;
   letter-spacing: 0.04em;
-}
-
-.ev-header-titles {
-  min-width: 0;
 }
 
 .ev-title {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 650;
   color: var(--ink-primary);
-  line-height: 1.3;
+  line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
-.ev-subtitle {
-  margin: 0.1rem 0 0;
-  font-size: 0.72rem;
-  color: var(--ink-muted);
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ev-header-meta {
-  flex-shrink: 0;
-  max-width: 44%;
-}
-
-.ev-type-pill {
-  display: inline-block;
-  max-width: 100%;
-  padding: 0.16rem 0.46rem;
-  border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
-  font-family: var(--font-mono);
-  font-size: 0.69rem;
-  color: var(--ink-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ---------- Top Composite Stage Ribbon (多阶段数据流总览条) ---------- */
+/* ---------- Top Composite Stage Ribbon (多阶段数据流) ---------- */
 .ev-stage-ribbon {
   display: flex;
-  flex-direction: column;
-  gap: 0.34rem;
-  padding: 0.48rem 0.56rem;
+  align-items: center;
+  padding: 0.34rem 0.42rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -2451,51 +2304,31 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.ev-ribbon-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.ev-ribbon-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  font-size: 0.68rem;
-  font-weight: 650;
-  color: var(--ink-secondary);
-  letter-spacing: 0.01em;
-}
-
-.ev-ribbon-counter {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  font-weight: 650;
-  color: var(--accent);
-}
-
 .ev-ribbon-track {
   display: flex;
-  align-items: center;
-  gap: 0.26rem;
+  align-items: stretch;
+  gap: 0.22rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.ev-ribbon-track.is-scrollable {
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: 2px;
-  min-width: 0;
-  max-width: 100%;
   scrollbar-width: thin;
 }
 
 .ev-stage-chip {
-  flex: 0 0 auto;
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.14rem;
-  min-width: 84px;
-  max-width: 142px;
-  padding: 0.3rem 0.46rem;
+  gap: 0.12rem;
+  min-width: 0;
+  padding: 0.26rem 0.42rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
@@ -2503,6 +2336,12 @@ onUnmounted(() => {
   text-align: left;
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.ev-ribbon-track.is-scrollable .ev-stage-chip {
+  flex: 0 0 auto;
+  min-width: 96px;
+  max-width: 144px;
 }
 
 .ev-stage-chip:hover {
@@ -2531,13 +2370,19 @@ onUnmounted(() => {
 
 .ev-stage-chip-num {
   flex-shrink: 0;
-  padding: 0.04rem 0.26rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 0.22rem;
   border-radius: 3px;
   background: var(--bg-elevated);
   color: var(--ink-secondary);
   font-family: var(--font-mono);
   font-size: 0.61rem;
   font-weight: 700;
+  line-height: 1;
 }
 
 .ev-stage-chip.is-active .ev-stage-chip-num {
@@ -2569,7 +2414,7 @@ onUnmounted(() => {
 .ev-stage-chip-out {
   width: 100%;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   color: var(--ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2582,45 +2427,16 @@ onUnmounted(() => {
 }
 
 .ev-ribbon-arrow {
+  align-self: center;
   flex-shrink: 0;
   color: var(--ink-muted);
-  opacity: 0.75;
-}
-
-/* ---------- Active Composite Stage Banner Inside Canvas ---------- */
-.ev-active-stage-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem;
-  margin-bottom: 0.5rem;
-  padding-bottom: 0.42rem;
-  border-bottom: 1px dashed var(--border-subtle);
-  min-width: 0;
-}
-
-.ev-active-stage-badge {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.ev-active-stage-io {
-  font-family: var(--font-mono);
-  font-size: 0.67rem;
-  color: var(--ink-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
+  opacity: 0.7;
 }
 
 /* ---------- Visual Stage Surface ---------- */
 .ev-stage {
   position: relative;
-  padding: 0.72rem 0.76rem;
+  padding: 0.56rem 0.64rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -2632,7 +2448,7 @@ onUnmounted(() => {
 .viz-layout {
   display: flex;
   flex-direction: column;
-  gap: 0.44rem;
+  gap: 0.32rem;
   min-width: 0;
   will-change: transform, opacity;
 }
@@ -2640,53 +2456,48 @@ onUnmounted(() => {
 .viz-lane {
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 0.2rem;
   min-width: 0;
 }
 
 .viz-lane-label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.71rem;
+  gap: 0.4rem;
+  font-size: 0.67rem;
   font-weight: 600;
   color: var(--ink-muted);
+  line-height: 1.2;
+  letter-spacing: 0.02em;
 }
 
 .viz-lane-label-icon {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-}
-
-.viz-lane-count {
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  color: var(--ink-muted);
+  gap: 0.26rem;
 }
 
 .viz-list-shell {
   display: flex;
   align-items: center;
-  gap: 0.28rem;
-  padding: 0.42rem 0.5rem;
+  gap: 0.24rem;
+  padding: 0.34rem 0.44rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
-  min-height: 38px;
+  min-height: 34px;
   min-width: 0;
 }
 
 .viz-list-shell.is-dense {
   gap: 0.18rem;
-  padding: 0.34rem 0.36rem;
-  min-height: 34px;
+  padding: 0.3rem 0.36rem;
+  min-height: 32px;
 }
 
 .viz-list-shell--compact {
-  padding: 0.32rem 0.42rem;
-  min-height: 32px;
+  padding: 0.28rem 0.38rem;
+  min-height: 30px;
 }
 
 .viz-list-shell--output {
@@ -2697,7 +2508,7 @@ onUnmounted(() => {
 .viz-bracket {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 600;
   color: var(--ink-muted);
   user-select: none;
@@ -2711,7 +2522,7 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.32rem;
+  gap: 0.3rem;
   min-width: 0;
   flex: 1;
 }
@@ -2721,9 +2532,11 @@ onUnmounted(() => {
 }
 
 .viz-empty-list {
-  font-size: 0.73rem;
-  font-style: italic;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
   color: var(--ink-muted);
+  opacity: 0.65;
+  padding: 0 0.14rem;
 }
 
 /* ---------- Token Chips ---------- */
@@ -2877,16 +2690,18 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   line-height: 1;
+  margin: -0.08rem 0;
   color: var(--ink-muted);
 }
 
 .viz-flow-connector--tight {
-  margin: -0.1rem 0;
+  margin: -0.14rem 0;
 }
 
 .viz-flow-line {
   width: 1px;
-  height: 6px;
+  height: 4px;
+  margin-bottom: -2px;
   background: var(--border-strong);
 }
 
@@ -2896,9 +2711,11 @@ onUnmounted(() => {
 
 .viz-chamber {
   display: flex;
-  flex-direction: column;
-  gap: 0.34rem;
-  padding: 0.54rem 0.66rem;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+  padding: 0.38rem 0.54rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--accent-border);
   background: var(--bg-elevated);
@@ -2917,39 +2734,25 @@ onUnmounted(() => {
 }
 
 .viz-chamber--inline {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  padding: 0.44rem 0.6rem;
+  padding: 0.34rem 0.5rem;
+  gap: 0.34rem;
 }
 
-.viz-chamber-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem;
-}
-
-.viz-chamber-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  font-size: 0.7rem;
-  font-weight: 650;
-  color: var(--ink-secondary);
+.viz-chamber-icon {
+  color: var(--accent);
+  flex-shrink: 0;
 }
 
 .viz-op-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.12rem 0.46rem;
+  flex-shrink: 0;
+  padding: 0.14rem 0.44rem;
   border-radius: 4px;
   background: var(--bg-code);
   color: var(--ink-code);
   font-family: var(--font-mono);
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   font-weight: 600;
   max-width: 100%;
   overflow: hidden;
@@ -2960,39 +2763,33 @@ onUnmounted(() => {
 .viz-transform-pill {
   display: inline-flex;
   align-items: center;
-  align-self: flex-start;
-  padding: 0.22rem 0.52rem;
+  padding: 0.16rem 0.46rem;
   border-radius: 5px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--ink-primary);
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 600;
+  line-height: 1.25;
   word-break: break-word;
   max-width: 100%;
 }
 
 .viz-chamber-muted {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   color: var(--ink-secondary);
-}
-
-.viz-verdict-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.4rem;
 }
 
 .viz-verdict-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.16rem 0.48rem;
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 0.14rem 0.44rem;
   border-radius: 999px;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
 }
 
@@ -3102,8 +2899,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.45rem;
-  padding: 0.36rem 0.56rem;
+  gap: 0.4rem;
+  padding: 0.28rem 0.48rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
@@ -3112,9 +2909,9 @@ onUnmounted(() => {
 .viz-fold-dir-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.32rem;
+  gap: 0.28rem;
   font-family: var(--font-mono);
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   font-weight: 650;
   color: var(--accent);
 }
@@ -3130,8 +2927,8 @@ onUnmounted(() => {
 .viz-acc-card {
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
-  padding: 0.56rem 0.66rem;
+  gap: 0.22rem;
+  padding: 0.44rem 0.56rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-canvas);
@@ -3255,9 +3052,10 @@ onUnmounted(() => {
 .viz-stage-active-dot {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 0.65rem;
-  font-weight: 700;
-  color: var(--accent);
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
 }
 
 /* ---------- Zip / ZipWith / Zip3 Layout ---------- */
@@ -3423,12 +3221,18 @@ onUnmounted(() => {
 .viz-redex-card {
   display: flex;
   flex-direction: column;
-  gap: 0.44rem;
-  padding: 0.58rem 0.66rem;
+  gap: 0.34rem;
+  padding: 0.46rem 0.56rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--accent-border);
   background: var(--bg-canvas);
   min-width: 0;
+}
+
+.viz-redex-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
 }
 
 .viz-redex-line {
@@ -3499,8 +3303,8 @@ onUnmounted(() => {
 .ev-transport {
   display: flex;
   flex-direction: column;
-  gap: 0.48rem;
-  padding: 0.56rem 0.66rem;
+  gap: 0.34rem;
+  padding: 0.44rem 0.56rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -3510,29 +3314,29 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.45rem;
+  gap: 0.4rem;
   flex-wrap: wrap;
 }
 
 .ev-transport-actions {
   display: inline-flex;
   align-items: center;
-  gap: 0.28rem;
+  gap: 0.24rem;
 }
 
 .ev-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.3rem;
-  height: 28px;
-  padding: 0 0.56rem;
+  gap: 0.26rem;
+  height: 26px;
+  padding: 0 0.5rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -3552,7 +3356,7 @@ onUnmounted(() => {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-contrast);
-  padding: 0 0.68rem;
+  padding: 0 0.62rem;
 }
 
 .ev-btn--primary:hover:not(:disabled) {
@@ -3562,7 +3366,7 @@ onUnmounted(() => {
 }
 
 .ev-btn--icon {
-  width: 28px;
+  width: 26px;
   padding: 0;
 }
 
@@ -3576,14 +3380,14 @@ onUnmounted(() => {
 }
 
 .ev-speed-btn {
-  height: 22px;
-  padding: 0 0.44rem;
+  height: 20px;
+  padding: 0 0.4rem;
   border: none;
   border-radius: 4px;
   background: transparent;
   color: var(--ink-secondary);
   font-family: var(--font-mono);
-  font-size: 0.69rem;
+  font-size: 0.67rem;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
@@ -3602,14 +3406,14 @@ onUnmounted(() => {
 .ev-progress-row {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.54rem;
   min-width: 0;
 }
 
 .ev-scrubber {
   flex: 1;
   min-width: 0;
-  padding: 6px 0;
+  padding: 4px 0;
   cursor: pointer;
   touch-action: none;
   outline: none;
@@ -3622,7 +3426,7 @@ onUnmounted(() => {
 
 .ev-scrubber-track {
   position: relative;
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
   background: var(--bg-elevated);
 }
@@ -3644,8 +3448,8 @@ onUnmounted(() => {
 .ev-scrubber-tick {
   position: absolute;
   top: 50%;
-  width: 4px;
-  height: 4px;
+  width: 3px;
+  height: 3px;
   border-radius: 999px;
   background: var(--border-strong);
   transform: translate(-50%, -50%);
@@ -3659,8 +3463,8 @@ onUnmounted(() => {
 .ev-scrubber-thumb {
   position: absolute;
   top: 50%;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 999px;
   border: 2px solid var(--bg-surface);
   background: var(--accent);
@@ -3672,46 +3476,42 @@ onUnmounted(() => {
 .ev-step-counter {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-secondary);
 }
 
-/* ---------- Expression & Explanation ---------- */
+/* ---------- Unified Expression & Explanation Footer ---------- */
 .ev-footer-info {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
   min-width: 0;
 }
 
 .ev-expr-strip {
   display: flex;
-  flex-direction: column;
-  gap: 0.36rem;
-  padding: 0.58rem 0.72rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-code);
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.34rem 0.48rem;
+  padding: 0.44rem 0.6rem;
   background: var(--bg-code);
   color: var(--ink-code);
   min-width: 0;
 }
 
-.ev-expr-strip-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
 .ev-rule-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.12rem 0.44rem;
+  flex-shrink: 0;
+  padding: 0.1rem 0.38rem;
   border-radius: 4px;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 650;
+  line-height: 1.25;
   letter-spacing: 0.01em;
 }
 
@@ -3736,26 +3536,27 @@ onUnmounted(() => {
 }
 
 .ev-detached-hl {
-  padding: 0.08rem 0.38rem;
+  padding: 0.06rem 0.34rem;
   border-radius: 4px;
   background: rgba(92, 169, 156, 0.18);
   color: #a6e3d8;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
 }
 
 .ev-expr-code {
-  display: block;
+  flex: 1 1 200px;
+  min-width: 0;
   font-family: var(--font-mono);
-  font-size: 0.77rem;
-  line-height: 1.5;
+  font-size: 0.75rem;
+  line-height: 1.45;
   color: var(--ink-code);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .ev-expr-highlight {
-  padding: 0.05rem 0.26rem;
+  padding: 0.04rem 0.24rem;
   border-radius: 3px;
   background: rgba(92, 169, 156, 0.28);
   color: #d4f7ef;
@@ -3763,40 +3564,42 @@ onUnmounted(() => {
 }
 
 .ev-explanation-box {
-  padding: 0.56rem 0.7rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
+  padding: 0.44rem 0.6rem;
+  border-top: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
-}
-
-.ev-explanation-title {
-  font-size: 0.77rem;
-  font-weight: 650;
-  color: var(--ink-primary);
-  margin-bottom: 0.2rem;
 }
 
 .ev-explanation-text {
   margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.55;
+  font-size: 0.75rem;
+  line-height: 1.48;
   color: var(--ink-secondary);
 }
 
-/* ---------- 1280px Laptop Calibration (376px Right Pane) ---------- */
+.ev-explanation-lead {
+  font-weight: 650;
+  color: var(--ink-primary);
+}
+
+.ev-explanation-sep {
+  margin: 0 0.3rem;
+  color: var(--ink-muted);
+}
+
+/* ---------- 1280px Laptop Calibration (~472px Right Pane) ---------- */
 @media (max-width: 1360px) {
   .ev-stage {
-    padding: 0.62rem 0.62rem;
+    padding: 0.5rem 0.54rem;
   }
 
   .viz-list-shell {
     gap: 0.22rem;
-    padding: 0.36rem 0.42rem;
+    padding: 0.32rem 0.38rem;
   }
 
   .viz-list-shell.is-dense {
     gap: 0.16rem;
-    padding: 0.32rem 0.34rem;
+    padding: 0.28rem 0.34rem;
   }
 
   .viz-token-row {
@@ -3820,9 +3623,12 @@ onUnmounted(() => {
   }
 
   .ev-stage-chip {
-    min-width: 78px;
+    padding: 0.22rem 0.36rem;
+  }
+
+  .ev-ribbon-track.is-scrollable .ev-stage-chip {
+    min-width: 86px;
     max-width: 132px;
-    padding: 0.26rem 0.4rem;
   }
 }
 

@@ -2,7 +2,6 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import {
   Search,
-  Library,
   ExternalLink,
   Code2,
   Scale,
@@ -341,26 +340,17 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   <div class="hackage-page">
     <header class="hackage-header">
       <div class="header-top">
-        <div class="header-intro">
-          <span class="hackage-kicker">
-            <Library :size="13" />
-            <span>标准库与包索引</span>
-          </span>
-          <h1 class="hackage-title">Hackage 速查</h1>
-          <p class="hackage-lead">
-            按函数名、类型签名或包名检索 GHC <code>base</code> 与 Hackage 常用接口，并一键送入 GHCi 查看类型或试跑。
-          </p>
-        </div>
+        <h1 class="hackage-title">Hackage 速查</h1>
 
         <!-- Clean Index Status Pill -->
         <div class="index-status-pill mono-num" :class="{ 'is-full': indexLoaded }">
           <Database :size="13" class="status-icon" />
-          <span v-if="indexLoading">正在加载本地 Hackage 索引...</span>
+          <span v-if="indexLoading">加载索引…</span>
           <span v-else-if="indexLoaded && indexStats">
-            已载入本地索引 · {{ indexStats.totalPackages.toLocaleString() }} 个包 /
-            {{ indexStats.coreSignatures.toLocaleString() }} 条核心 API
+            {{ indexStats.totalPackages.toLocaleString() }} 包 ·
+            {{ indexStats.coreSignatures.toLocaleString() }} API
           </span>
-          <span v-else>内置精选 GHC base 索引（{{ hackageSignatures.length }} 条常用签名）</span>
+          <span v-else>精选 {{ hackageSignatures.length }} 签名</span>
         </div>
       </div>
 
@@ -1047,52 +1037,28 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   width: 100%;
   max-width: var(--breakout);
   margin-inline: auto;
-  padding: clamp(2rem, 4.5vw, 3.4rem) clamp(1.1rem, 3.5vw, 2.5rem) 5.5rem;
+  padding: clamp(1.15rem, 2.2vw, 1.65rem) clamp(1.1rem, 3.5vw, 2.5rem) 4.5rem;
 }
 
 .hackage-header {
-  padding-bottom: 1.5rem;
+  padding-bottom: 1.05rem;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .header-top {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem 1.5rem;
-}
-
-.header-intro {
-  min-width: 0;
-  flex: 1 1 320px;
-}
-
-.hackage-kicker {
-  display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.78rem;
-  letter-spacing: 0.02em;
-  color: var(--accent);
-  font-weight: 600;
-  margin-bottom: 0.5rem;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
 }
 
 .hackage-title {
   font-family: var(--font-display);
-  font-size: clamp(1.95rem, 3.6vw, 2.75rem);
+  font-size: clamp(1.5rem, 2.5vw, 1.95rem);
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.18;
   letter-spacing: -0.02em;
-}
-
-.hackage-lead {
-  margin-top: 0.7rem;
-  max-width: 64ch;
-  font-size: 0.94rem;
-  line-height: 1.76;
-  color: var(--ink-secondary);
 }
 
 .index-status-pill {
@@ -1100,14 +1066,14 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
   align-items: center;
   gap: 0.4rem;
   max-width: 100%;
-  padding: 0.36rem 0.72rem;
+  padding: 0.3rem 0.65rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
   color: var(--ink-secondary);
   font-size: 0.74rem;
-  line-height: 1.45;
-  white-space: normal;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .status-icon {
@@ -1121,10 +1087,10 @@ const CURATED_CATEGORIES: { id: string; label: string }[] = [
 }
 
 .controls-bar {
-  margin-top: 1.5rem;
+  margin-top: 0.95rem;
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.75rem;
 }
 
 .lens-tabs {

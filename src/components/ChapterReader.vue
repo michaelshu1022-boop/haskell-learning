@@ -13,8 +13,6 @@ import {
   CheckCircle2,
   XCircle,
   BookMarked,
-  Clock,
-  Layers,
   Terminal,
   Lightbulb,
   ExternalLink,
@@ -105,7 +103,7 @@ const readStoredTakeaways = (): Record<string, boolean> => {
 };
 
 const articleRef = ref<HTMLElement | null>(null);
-const goalsOpen = ref(true);
+const goalsOpen = ref(false);
 const resourcesOpen = ref(false);
 const copiedSnippetId = ref<string | null>(null);
 
@@ -338,14 +336,6 @@ const inlineCheckBySection = computed<Record<number, InlineCheckBinding>>(() => 
   const map: Record<number, InlineCheckBinding> = {};
   for (const binding of inlineCheckBindings.value) {
     map[binding.secIdx] = binding;
-  }
-  return map;
-});
-
-const inlineSectionByQuizId = computed<Record<string, number>>(() => {
-  const map: Record<string, number> = {};
-  for (const binding of inlineCheckBindings.value) {
-    map[binding.quiz.id] = binding.secIdx;
   }
   return map;
 });
@@ -590,8 +580,14 @@ onUnmounted(() => {
     <header class="chapter-opener reveal-block">
       <div class="opener-eyebrow-row mono-num">
         <span class="opener-part">{{ chapter.partNumber }}</span>
-        <span class="opener-divider" aria-hidden="true">/</span>
-        <span class="opener-lyah">{{ chapter.lyahTitle }}</span>
+        <span class="opener-meta-sep" aria-hidden="true">·</span>
+        <span class="opener-meta">{{ chapter.difficulty }}</span>
+        <span class="opener-meta-sep" aria-hidden="true">·</span>
+        <span class="opener-meta">{{ chapter.readingMinutes }} 分钟</span>
+        <template v-if="chapter.lyahTitle">
+          <span class="opener-divider" aria-hidden="true">/</span>
+          <span class="opener-lyah">{{ chapter.lyahTitle }}</span>
+        </template>
       </div>
 
       <h1 class="opener-title">{{ chapter.title }}</h1>
@@ -604,25 +600,9 @@ onUnmounted(() => {
         </footer>
       </blockquote>
 
-      <div class="opener-meta-strip">
-        <span class="meta-item">
-          <Layers :size="13" />
-          <span>{{ chapter.stageLabel }}</span>
-        </span>
-        <span class="meta-sep" aria-hidden="true">·</span>
-        <span class="meta-item">
-          <span>难度：{{ chapter.difficulty }}</span>
-        </span>
-        <span class="meta-sep" aria-hidden="true">·</span>
-        <span class="meta-item mono-num">
-          <Clock :size="13" />
-          <span>约 {{ chapter.readingMinutes }} 分钟阅读</span>
-        </span>
-      </div>
-
       <p class="opener-summary">{{ chapter.summary }}</p>
 
-      <!-- Compact Expandable Learning Goals Strip -->
+      <!-- Compact Expandable Learning Goals Strip (Collapsed by default) -->
       <div v-if="chapter.learningGoals.length > 0" class="goals-strip">
         <button
           type="button"
@@ -631,11 +611,12 @@ onUnmounted(() => {
           @click="toggleGoals"
         >
           <span class="goals-toggle-left">
-            <BookMarked :size="14" />
-            <span>本章阅读目标（{{ chapter.learningGoals.length }} 项）</span>
+            <BookMarked :size="13" />
+            <span>阅读目标</span>
+            <span class="goals-count mono-num">· {{ chapter.learningGoals.length }}</span>
           </span>
           <ChevronDown
-            :size="15"
+            :size="14"
             class="goals-chevron"
             :class="{ 'is-rotated': goalsOpen }"
           />
@@ -680,20 +661,19 @@ onUnmounted(() => {
         <!-- Optional Imperative vs Haskell 2-Column Breakout Comparison Plate -->
         <div v-if="sec.imperativeContrast" class="breakout-plate contrast-plate">
           <div class="contrast-header">
-            <span class="plate-label">范式对照</span>
             <h3 class="contrast-title">{{ sec.imperativeContrast.title }}</h3>
           </div>
 
           <div class="contrast-grid">
             <div class="contrast-col contrast-col--imperative">
               <div class="contrast-col-head mono-num">
-                {{ sec.imperativeContrast.imperativeLabel || '命令式思路 (Python / JS / C)' }}
+                {{ sec.imperativeContrast.imperativeLabel || '命令式' }}
               </div>
               <pre class="contrast-code"><code>{{ sec.imperativeContrast.imperative }}</code></pre>
             </div>
 
             <div class="contrast-col contrast-col--haskell">
-              <div class="contrast-col-head mono-num">Haskell 声明式表达</div>
+              <div class="contrast-col-head mono-num">Haskell</div>
               <pre class="contrast-code"><code>{{ sec.imperativeContrast.haskell }}</code></pre>
             </div>
           </div>
@@ -708,7 +688,6 @@ onUnmounted(() => {
         <div v-if="sec.derivation" class="prose-col">
           <div class="derivation-plate">
             <div class="derivation-head">
-              <span class="plate-label">等式推导</span>
               <h3 class="derivation-title">{{ sec.derivation.title }}</h3>
             </div>
 
@@ -781,10 +760,11 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="code-action-run"
+                title="在 GHCi 中运行"
                 @click="runSnippet(snippet)"
               >
                 <Play :size="13" />
-                <span>在 GHCi 运行</span>
+                <span>运行</span>
               </button>
             </div>
           </div>
@@ -792,7 +772,7 @@ onUnmounted(() => {
           <pre class="code-plate-body"><code>{{ snippet.displayCode || snippet.code }}</code></pre>
 
           <div v-if="snippet.expectedOutput" class="code-plate-output mono-num">
-            <span class="output-label">预期输出 ⇒</span>
+            <span class="output-label" aria-label="预期输出">⇒</span>
             <code class="output-val">{{ snippet.expectedOutput }}</code>
           </div>
         </div>
@@ -868,47 +848,23 @@ onUnmounted(() => {
               @click="toggleInlineCheck(inlineCheckBySection[sIdx]!.quiz.id)"
             >
               <div class="inline-check-head">
-                <div class="inline-check-meta">
-                  <span class="inline-check-kicker mono-num">
-                    <CheckCircle2
-                      v-if="
-                        selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
-                        inlineCheckBySection[sIdx]!.quiz.correctIndex
-                      "
-                      :size="13"
-                      class="inline-check-status-ok"
-                    />
-                    <XCircle
-                      v-else-if="selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined"
-                      :size="13"
-                      class="inline-check-status-err"
-                    />
-                    <HelpCircle v-else :size="13" class="inline-check-status-idle" />
-                    <span>行内小自检 · Q{{ inlineCheckBySection[sIdx]!.quizIdx + 1 }}</span>
-                  </span>
-
-                  <span
-                    class="inline-check-badge"
-                    :class="{
-                      'is-ok':
-                        selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
-                        inlineCheckBySection[sIdx]!.quiz.correctIndex,
-                      'is-err':
-                        selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined &&
-                        selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !==
-                          inlineCheckBySection[sIdx]!.quiz.correctIndex,
-                    }"
-                  >
-                    {{
+                <span class="inline-check-kicker mono-num">
+                  <CheckCircle2
+                    v-if="
                       selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] ===
                       inlineCheckBySection[sIdx]!.quiz.correctIndex
-                        ? '已答对 · 与章末自测同步'
-                        : selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined
-                          ? '已作答 · 与章末自测同步'
-                          : '先判断再揭晓'
-                    }}
-                  </span>
-                </div>
+                    "
+                    :size="13"
+                    class="inline-check-status-ok"
+                  />
+                  <XCircle
+                    v-else-if="selectedAnswers[inlineCheckBySection[sIdx]!.quiz.id] !== undefined"
+                    :size="13"
+                    class="inline-check-status-err"
+                  />
+                  <HelpCircle v-else :size="13" class="inline-check-status-idle" />
+                  <span>自检 Q{{ inlineCheckBySection[sIdx]!.quizIdx + 1 }}</span>
+                </span>
 
                 <span class="inline-check-cue">
                   <span>{{
@@ -1089,13 +1045,10 @@ onUnmounted(() => {
           :class="{ 'is-all-done': chapterTakeawayStats.allDone }"
         >
           <div class="takeaways-head">
-            <div class="takeaways-head-left">
-              <span class="plate-label">
-                <BookmarkCheck :size="13" class="inline-label-icon" />
-                <span>本章要点回顾</span>
-              </span>
-              <p class="takeaways-hint">读完本章后，可逐条勾选确认理解：</p>
-            </div>
+            <span class="plate-label">
+              <BookmarkCheck :size="13" class="inline-label-icon" />
+              <span>本章要点回顾</span>
+            </span>
 
             <span
               class="takeaways-progress-badge mono-num"
@@ -1105,11 +1058,7 @@ onUnmounted(() => {
               }"
             >
               <CheckCircle2 v-if="chapterTakeawayStats.allDone" :size="13" />
-              <span>{{
-                chapterTakeawayStats.allDone
-                  ? `本章要点已全部确认（${chapterTakeawayStats.checked}/${chapterTakeawayStats.total}）`
-                  : `已完成 ${chapterTakeawayStats.checked} / ${chapterTakeawayStats.total} 条自检`
-              }}</span>
+              <span>{{ chapterTakeawayStats.checked }} / {{ chapterTakeawayStats.total }}</span>
             </span>
           </div>
 
@@ -1163,19 +1112,10 @@ onUnmounted(() => {
           aria-label="延伸实践入口"
         >
           <div class="bridge-head">
-            <div class="bridge-head-text">
-              <span class="plate-label">
-                <StepForward :size="13" class="inline-label-icon" />
-                <span>延伸实践入口</span>
-              </span>
-              <p class="bridge-note">
-                {{
-                  hasInlineReduction
-                    ? '可继续前往关联交互实验、类型类图谱或 H-99 题库巩固本章概念'
-                    : '本章正文未内嵌归约步进器，可从下方直接进入关联交互实验与 H-99 练习'
-                }}
-              </p>
-            </div>
+            <span class="plate-label">
+              <StepForward :size="13" class="inline-label-icon" />
+              <span>延伸实践入口</span>
+            </span>
 
             <button
               v-if="hasResourcesGroup"
@@ -1273,19 +1213,16 @@ onUnmounted(() => {
         v-if="hasPracticeGroup"
         class="prose-col appendix-group appendix-group--practice reveal-block"
       >
-        <div class="appendix-group-banner">
-          <span class="appendix-group-kicker">练习与自测</span>
-          <span class="appendix-group-sub">通过误区复盘、思考题与动手练习巩固本章核心概念</span>
-        </div>
-
         <!-- Chapter-End Pitfalls Summary -->
         <section
           v-if="chapter.pitfallsSummary && chapter.pitfallsSummary.length > 0"
           class="appendix-subblock"
         >
           <div class="appendix-header">
-            <span class="section-index">常见误区</span>
-            <h2 class="section-heading">常见误区速览</h2>
+            <div class="appendix-heading-row">
+              <h2 class="section-heading">常见误区速览</h2>
+              <span class="heading-count mono-num">{{ chapter.pitfallsSummary.length }}</span>
+            </div>
           </div>
 
           <dl class="pitfalls-summary-list">
@@ -1321,11 +1258,14 @@ onUnmounted(() => {
           class="appendix-subblock"
         >
           <div class="appendix-header appendix-header--row">
-            <div>
-              <span class="section-index mono-num">
-                自测 · {{ chapter.quizzes.length }} 题<template v-if="chapterQuizStats.answered > 0">（已答 {{ chapterQuizStats.answered }}/{{ chapterQuizStats.total }}，正确 {{ chapterQuizStats.correct }}）</template>
-              </span>
+            <div class="appendix-heading-row">
               <h2 class="section-heading">自测思考题</h2>
+              <span class="heading-count mono-num">
+                <template v-if="chapterQuizStats.answered > 0">
+                  已答 {{ chapterQuizStats.answered }}/{{ chapterQuizStats.total }} · 正确 {{ chapterQuizStats.correct }}
+                </template>
+                <template v-else>{{ chapter.quizzes.length }}</template>
+              </span>
             </div>
 
             <button
@@ -1335,7 +1275,7 @@ onUnmounted(() => {
               @click="resetChapterQuizzes"
             >
               <RotateCcw :size="13" />
-              <span>重置本章作答</span>
+              <span>重置作答</span>
             </button>
           </div>
 
@@ -1348,25 +1288,12 @@ onUnmounted(() => {
             >
               <div class="quiz-question-row">
                 <span class="quiz-num mono-num">Q{{ qIdx + 1 }}</span>
-                <div class="quiz-question-main">
-                  <span
-                    v-if="inlineSectionByQuizId[quiz.id] !== undefined"
-                    class="quiz-sync-badge mono-num"
-                    :class="{ 'is-answered': selectedAnswers[quiz.id] !== undefined }"
-                  >
-                    {{
-                      selectedAnswers[quiz.id] !== undefined
-                        ? `已在正文 §${chapter.id}.${inlineSectionByQuizId[quiz.id]! + 1} / 章末同步作答`
-                        : `与正文 §${chapter.id}.${inlineSectionByQuizId[quiz.id]! + 1} 行内自检同步`
-                    }}
-                  </span>
-                  <p class="quiz-question">
-                    <template v-for="(run, rIdx) in parseInlineCode(quiz.question)" :key="rIdx">
-                      <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
-                      <template v-else>{{ run.text }}</template>
-                    </template>
-                  </p>
-                </div>
+                <p class="quiz-question">
+                  <template v-for="(run, rIdx) in parseInlineCode(quiz.question)" :key="rIdx">
+                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <template v-else>{{ run.text }}</template>
+                  </template>
+                </p>
               </div>
 
               <div class="quiz-options" role="radiogroup" :aria-label="`思考题 ${qIdx + 1}`">
@@ -1469,8 +1396,10 @@ onUnmounted(() => {
           class="appendix-subblock"
         >
           <div class="appendix-header">
-            <span class="section-index mono-num">练习 · {{ chapter.exercises.length }} 题</span>
-            <h2 class="section-heading">动手练习</h2>
+            <div class="appendix-heading-row">
+              <h2 class="section-heading">动手练习</h2>
+              <span class="heading-count mono-num">{{ chapter.exercises.length }}</span>
+            </div>
           </div>
 
           <div class="exercise-stack">
@@ -1575,8 +1504,10 @@ onUnmounted(() => {
               class="resource-subblock"
             >
               <div class="appendix-header">
-                <span class="section-index mono-num">GHC 扩展 · {{ chapterKnowledge.ghcExtensions.length }} 项</span>
-                <h2 class="section-heading resource-heading">GHC 常用扩展</h2>
+                <div class="appendix-heading-row">
+                  <h2 class="section-heading resource-heading">GHC 常用扩展</h2>
+                  <span class="heading-count mono-num">{{ chapterKnowledge.ghcExtensions.length }}</span>
+                </div>
               </div>
 
               <div class="ext-grid">
@@ -1613,8 +1544,10 @@ onUnmounted(() => {
               class="resource-subblock"
             >
               <div class="appendix-header">
-                <span class="section-index">工程与语义参考</span>
-                <h2 class="section-heading resource-heading">HaskellWiki 深度笔记</h2>
+                <div class="appendix-heading-row">
+                  <h2 class="section-heading resource-heading">HaskellWiki 深度笔记</h2>
+                  <span class="heading-count mono-num">{{ chapterKnowledge.deepInsights.length }}</span>
+                </div>
               </div>
 
               <div class="insight-stack">
@@ -1655,8 +1588,10 @@ onUnmounted(() => {
               class="resource-subblock"
             >
               <div class="appendix-header">
-                <span class="section-index">交互推演</span>
-                <h2 class="section-heading resource-heading">关联交互实验</h2>
+                <div class="appendix-heading-row">
+                  <h2 class="section-heading resource-heading">关联交互实验</h2>
+                  <span class="heading-count mono-num">{{ resourceCounts.labCount }}</span>
+                </div>
               </div>
 
               <div class="crosslink-groups">
@@ -1687,7 +1622,7 @@ onUnmounted(() => {
                   v-if="chapterKnowledge.relatedTypeclassIds.length > 0"
                   class="crosslink-group"
                 >
-                  <span class="crosslink-kicker">类型类图谱节点（点击查看定律与实例）</span>
+                  <span class="crosslink-kicker">类型类图谱节点</span>
                   <div class="crosslink-pills">
                     <button
                       v-for="tid in chapterKnowledge.relatedTypeclassIds"
@@ -1714,8 +1649,10 @@ onUnmounted(() => {
               class="resource-subblock"
             >
               <div class="appendix-header">
-                <span class="section-index mono-num">H-99 题库 · {{ chapterKnowledge.relatedH99.length }} 题</span>
-                <h2 class="section-heading resource-heading">相关 H-99 练习</h2>
+                <div class="appendix-heading-row">
+                  <h2 class="section-heading resource-heading">相关 H-99 练习</h2>
+                  <span class="heading-count mono-num">{{ chapterKnowledge.relatedH99.length }}</span>
+                </div>
               </div>
 
               <div class="h99-card-grid">
@@ -1724,6 +1661,7 @@ onUnmounted(() => {
                   :key="prob.id"
                   type="button"
                   class="h99-link-card"
+                  :title="`前往 H-99 ${formatH99Badge(prob.id)}：${prob.title}`"
                   @click="emit('open-h99', prob.id)"
                 >
                   <div class="h99-card-top">
@@ -1739,9 +1677,8 @@ onUnmounted(() => {
 
                   <p class="h99-why">{{ prob.why }}</p>
 
-                  <span class="h99-cta mono-num">
-                    <span>前往 H-99 作答</span>
-                    <ArrowUpRight :size="12" />
+                  <span class="h99-cta" aria-hidden="true">
+                    <ArrowUpRight :size="13" />
                   </span>
                 </button>
               </div>
@@ -1753,10 +1690,11 @@ onUnmounted(() => {
               class="resource-subblock"
             >
               <div class="appendix-header">
-                <span class="section-index mono-num">Hackage 参考 · {{ relatedSignatures.length }} 项</span>
-                <h2 class="section-heading resource-heading">相关 Hackage 签名</h2>
+                <div class="appendix-heading-row">
+                  <h2 class="section-heading resource-heading">相关 Hackage 签名</h2>
+                  <span class="heading-count mono-num">{{ relatedSignatures.length }}</span>
+                </div>
               </div>
-              <p class="hackage-helper-note">点击任意签名，直接在 GHCi 中运行 <code class="inline-code">:t</code> 查看类型。</p>
               <div class="hackage-chips">
                 <button
                   v-for="sig in relatedSignatures"
@@ -1829,7 +1767,7 @@ onUnmounted(() => {
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: clamp(2rem, 4.5vw, 3.6rem) clamp(1.1rem, 3.5vw, 2.5rem) 5.5rem;
+  padding: clamp(1.35rem, 2.5vw, 2.1rem) clamp(1.1rem, 3.5vw, 2.5rem) 4.75rem;
 }
 
 .prose-col {
@@ -1856,7 +1794,7 @@ onUnmounted(() => {
   min-width: 0;
   box-sizing: border-box;
   margin-inline: auto;
-  padding-bottom: 2.35rem;
+  padding-bottom: 1.35rem;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -1864,29 +1802,41 @@ onUnmounted(() => {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.78rem;
-  letter-spacing: 0.05em;
+  gap: 0.42rem;
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
   color: var(--accent);
   font-weight: 600;
-  margin-bottom: 0.85rem;
+  margin-bottom: 0.48rem;
+}
+
+.opener-meta-sep {
+  color: var(--ink-muted);
+  opacity: 0.5;
+  font-weight: 400;
+}
+
+.opener-meta {
+  color: var(--ink-secondary);
+  font-weight: 500;
 }
 
 .opener-divider {
   color: var(--ink-muted);
+  opacity: 0.45;
   font-weight: 400;
 }
 
 .opener-lyah {
   color: var(--ink-muted);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .opener-title {
   font-family: var(--font-display);
-  font-size: clamp(1.85rem, 4.4vw, 3.1rem);
+  font-size: clamp(1.75rem, 3.4vw, 2.55rem);
   font-weight: 600;
-  line-height: 1.18;
+  line-height: 1.16;
   letter-spacing: -0.02em;
   color: var(--ink-primary);
   word-break: keep-all;
@@ -1896,63 +1846,43 @@ onUnmounted(() => {
 }
 
 .opener-subtitle {
-  margin-top: 0.65rem;
-  font-size: 1.1rem;
-  line-height: 1.55;
+  margin-top: 0.4rem;
+  font-size: 1.02rem;
+  line-height: 1.5;
   color: var(--ink-secondary);
   font-weight: 400;
 }
 
 .opener-epigraph {
-  margin: 1.5rem 0 0;
-  padding: 0.25rem 0 0.25rem 1.15rem;
+  margin: 0.85rem 0 0;
+  padding: 0.14rem 0 0.14rem 0.95rem;
   border-left: 2px solid var(--accent-border);
 }
 
 .epigraph-quote {
   font-family: var(--font-display);
   font-style: italic;
-  font-size: 1.08rem;
-  line-height: 1.65;
+  font-size: 0.98rem;
+  line-height: 1.55;
   color: var(--ink-secondary);
 }
 
 .epigraph-source {
-  margin-top: 0.3rem;
-  font-size: 0.8rem;
+  margin-top: 0.18rem;
+  font-size: 0.77rem;
   color: var(--ink-muted);
-}
-
-.opener-meta-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem 0.6rem;
-  margin-top: 1.45rem;
-  font-size: 0.8rem;
-  color: var(--ink-muted);
-}
-
-.meta-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.32rem;
-}
-
-.meta-sep {
-  opacity: 0.45;
 }
 
 .opener-summary {
-  margin-top: 1.15rem;
-  font-size: 0.98rem;
-  line-height: 1.82;
+  margin-top: 0.85rem;
+  font-size: 0.95rem;
+  line-height: 1.74;
   color: var(--ink-secondary);
 }
 
 /* Learning Goals Strip */
 .goals-strip {
-  margin-top: 1.4rem;
+  margin-top: 0.92rem;
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -1962,19 +1892,24 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.72rem 0.15rem;
+  padding: 0.5rem 0.1rem;
   border: none;
   background: transparent;
   color: var(--ink-primary);
-  font-size: 0.84rem;
+  font-size: 0.81rem;
   font-weight: 600;
 }
 
 .goals-toggle-left {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.38rem;
   color: var(--accent);
+}
+
+.goals-count {
+  color: var(--ink-muted);
+  font-weight: 500;
 }
 
 .goals-chevron {
@@ -1989,25 +1924,25 @@ onUnmounted(() => {
 .goals-list {
   list-style: none;
   margin: 0;
-  padding: 0 0 0.85rem;
+  padding: 0.1rem 0 0.72rem;
   display: flex;
   flex-direction: column;
-  gap: 0.42rem;
+  gap: 0.36rem;
 }
 
 .goal-item {
   display: grid;
-  grid-template-columns: 1.6rem minmax(0, 1fr);
-  gap: 0.45rem;
-  font-size: 0.88rem;
-  line-height: 1.65;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: 0.42rem;
+  font-size: 0.86rem;
+  line-height: 1.6;
   color: var(--ink-secondary);
 }
 
 .goal-idx {
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: var(--accent);
-  padding-top: 0.16rem;
+  padding-top: 0.14rem;
 }
 
 /* Reading Sections */
@@ -2023,6 +1958,10 @@ onUnmounted(() => {
   max-width: 100%;
   padding-top: var(--rhythm-section);
   scroll-margin-top: calc(var(--header-height) + 18px);
+}
+
+.chapter-flow > .reading-section:first-child {
+  padding-top: 1.75rem;
 }
 
 .reading-section + .reading-section {
@@ -2092,11 +2031,8 @@ onUnmounted(() => {
 }
 
 .contrast-header {
-  padding: 0.9rem 1.2rem;
+  padding: 0.68rem 1.1rem;
   border-bottom: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
 }
 
 .plate-label {
@@ -2187,12 +2123,9 @@ onUnmounted(() => {
 }
 
 .derivation-head {
-  padding: 0.8rem 1.1rem;
+  padding: 0.64rem 1.05rem;
   border-bottom: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
-  display: flex;
-  flex-direction: column;
-  gap: 0.16rem;
 }
 
 .derivation-title {
@@ -2290,8 +2223,8 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem 1rem;
-  padding: 0.78rem 1.1rem;
+  gap: 0.5rem 0.9rem;
+  padding: 0.56rem 1rem;
   background-color: var(--bg-code-header);
   border-bottom: 1px solid var(--border-code);
 }
@@ -2381,8 +2314,8 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.62rem 1.2rem;
+  gap: 0.45rem;
+  padding: 0.5rem 1.1rem;
   border-top: 1px solid var(--border-code);
   background-color: rgba(255, 255, 255, 0.025);
   font-size: 0.78rem;
@@ -2534,13 +2467,6 @@ onUnmounted(() => {
   gap: 0.45rem 0.75rem;
 }
 
-.inline-check-meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem 0.6rem;
-}
-
 .inline-check-kicker {
   display: inline-flex;
   align-items: center;
@@ -2564,31 +2490,6 @@ onUnmounted(() => {
 .inline-check-status-err {
   color: var(--semantic-error);
   flex-shrink: 0;
-}
-
-.inline-check-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.12rem 0.48rem;
-  border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-elevated);
-  color: var(--ink-muted);
-  font-size: 0.7rem;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.inline-check-badge.is-ok {
-  border-color: var(--semantic-ok);
-  background-color: var(--semantic-ok-soft);
-  color: var(--semantic-ok);
-}
-
-.inline-check-badge.is-err {
-  border-color: var(--semantic-error);
-  background-color: var(--semantic-error-soft);
-  color: var(--semantic-error);
 }
 
 .inline-check-cue {
@@ -2674,18 +2575,6 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 0.5rem 0.9rem;
   margin-bottom: 0.7rem;
-}
-
-.takeaways-head-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.65rem;
-}
-
-.takeaways-hint {
-  font-size: 0.8rem;
-  color: var(--ink-muted);
 }
 
 .takeaways-progress-badge {
@@ -2833,22 +2722,9 @@ onUnmounted(() => {
 .bridge-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 0.45rem 0.9rem;
-}
-
-.bridge-head-text {
-  display: flex;
-  flex-direction: column;
-  gap: 0.24rem;
-  min-width: 0;
-}
-
-.bridge-note {
-  font-size: 0.82rem;
-  line-height: 1.58;
-  color: var(--ink-muted);
 }
 
 .bridge-more-btn {
@@ -2962,28 +2838,6 @@ onUnmounted(() => {
   scroll-margin-top: calc(var(--header-height) + 18px);
 }
 
-.appendix-group-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem 0.9rem;
-  padding-bottom: 1.15rem;
-  margin-bottom: 1.8rem;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.appendix-group-kicker {
-  font-family: var(--font-display);
-  font-size: 1.28rem;
-  font-weight: 600;
-  color: var(--ink-primary);
-}
-
-.appendix-group-sub {
-  font-size: 0.84rem;
-  color: var(--ink-muted);
-}
-
 .appendix-subblock {
   scroll-margin-top: calc(var(--header-height) + 18px);
 }
@@ -2995,15 +2849,28 @@ onUnmounted(() => {
 }
 
 .appendix-header {
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.15rem;
 }
 
 .appendix-header--row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
   gap: 0.65rem 1rem;
+}
+
+.appendix-heading-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.55rem;
+}
+
+.heading-count {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-muted);
 }
 
 .quiz-reset-btn {
@@ -3133,12 +3000,6 @@ onUnmounted(() => {
   font-size: clamp(1.22rem, 2.2vw, 1.5rem);
 }
 
-.hackage-helper-note {
-  font-size: 0.83rem;
-  color: var(--ink-secondary);
-  margin-bottom: 0.8rem;
-}
-
 .pitfalls-summary-list {
   margin: 0;
   display: flex;
@@ -3197,33 +3058,6 @@ onUnmounted(() => {
   gap: 0.5rem;
   align-items: baseline;
   margin-bottom: 0.9rem;
-}
-
-.quiz-question-main {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.quiz-sync-badge {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  padding: 0.1rem 0.46rem;
-  border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-elevated);
-  color: var(--ink-muted);
-  font-size: 0.69rem;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.quiz-sync-badge.is-answered {
-  border-color: var(--accent-border);
-  background-color: var(--accent-soft);
-  color: var(--accent);
 }
 
 .quiz-num {
@@ -3824,10 +3658,12 @@ onUnmounted(() => {
 .h99-cta {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  margin-top: 0.2rem;
-  font-size: 0.74rem;
-  font-weight: 600;
+  align-self: flex-end;
+  color: var(--ink-muted);
+  transition: color 0.15s ease;
+}
+
+.h99-link-card:hover .h99-cta {
   color: var(--accent);
 }
 

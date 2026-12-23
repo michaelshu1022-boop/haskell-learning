@@ -11,6 +11,7 @@ import {
   Network,
   Trophy,
   Library,
+  Keyboard,
 } from 'lucide-vue-next';
 import type { AppMode, ReaderTheme } from '../types/haskell';
 
@@ -20,7 +21,7 @@ const props = defineProps<{
   sidebarOpen: boolean;
   readingProgress: number; // 0 to 100
   ghciOpen: boolean;
-  activeChapterLabel?: string;
+  shortcutsOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +29,7 @@ const emit = defineEmits<{
   (e: 'toggle-theme'): void;
   (e: 'toggle-sidebar'): void;
   (e: 'toggle-ghci'): void;
+  (e: 'open-shortcuts'): void;
 }>();
 
 type ModeIcon = 'book' | 'reduction' | 'typeclass' | 'h99' | 'terminal' | 'library';
@@ -74,16 +76,6 @@ const clampedProgress = computed(() =>
           <span class="colophon-glyph mono-num" aria-hidden="true">λ</span>
           <span class="colophon-title">Haskell 交互教材</span>
         </button>
-
-        <span
-          v-if="activeMode === 'reader' && activeChapterLabel"
-          class="masthead-chapter-crumb"
-          :title="activeChapterLabel"
-          aria-hidden="true"
-        >
-          <span class="crumb-sep">/</span>
-          <span class="crumb-text">{{ activeChapterLabel }}</span>
-        </span>
       </div>
 
       <!-- Center: 6 Hairline-Underline Mode Tabs -->
@@ -110,8 +102,20 @@ const clampedProgress = computed(() =>
         </button>
       </nav>
 
-      <!-- Right: Paper/Ink Reading Theme Toggle + Discreet GHCi Drawer Trigger -->
+      <!-- Right: Shortcuts Trigger + Paper/Ink Theme Toggle + Discreet GHCi Drawer Trigger -->
       <div class="masthead-right">
+        <button
+          type="button"
+          class="icon-action shortcuts-trigger"
+          aria-haspopup="dialog"
+          :aria-expanded="Boolean(shortcutsOpen)"
+          title="快捷键 (?)"
+          aria-label="快捷键 (?)"
+          @click="emit('open-shortcuts')"
+        >
+          <Keyboard :size="15" :stroke-width="1.65" />
+        </button>
+
         <button
           type="button"
           class="theme-toggle"
@@ -241,32 +245,12 @@ const clampedProgress = computed(() =>
   white-space: nowrap;
 }
 
-.masthead-chapter-crumb {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-width: 0;
-  font-size: 0.78rem;
-  color: var(--ink-muted);
-}
-
-.crumb-sep {
-  opacity: 0.5;
-  flex-shrink: 0;
-}
-
-.crumb-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Center Mode Navigation */
 .mode-nav {
   display: inline-flex;
   align-items: stretch;
   height: var(--header-height);
-  gap: 0.12rem;
+  gap: 0.16rem;
   min-width: 0;
 }
 
@@ -274,8 +258,8 @@ const clampedProgress = computed(() =>
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.34rem;
-  padding: 0 0.66rem;
+  gap: 0.36rem;
+  padding: 0 0.7rem;
   border: none;
   background: transparent;
   color: var(--ink-secondary);
@@ -340,6 +324,8 @@ const clampedProgress = computed(() =>
   color: var(--ink-secondary);
   font-size: 0.78rem;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart), border-color 0.14s var(--ease-out-quart);
 }
 
@@ -361,6 +347,8 @@ const clampedProgress = computed(() =>
   color: var(--ink-primary);
   font-size: 0.78rem;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: border-color 0.14s var(--ease-out-quart), background-color 0.14s var(--ease-out-quart), color 0.14s var(--ease-out-quart);
 }
 
@@ -400,12 +388,6 @@ const clampedProgress = computed(() =>
   .mode-tab::after {
     left: 0.42rem;
     right: 0.42rem;
-  }
-}
-
-@media (max-width: 1320px) {
-  .masthead-chapter-crumb {
-    display: none;
   }
 }
 

@@ -40,7 +40,6 @@ import {
   Crosshair,
   Search,
   Plus,
-  Clock,
   Layers,
   ExternalLink,
 } from 'lucide-vue-next';
@@ -229,10 +228,10 @@ const copiedResult = ref(false);
 // Zone 4: Bottom Console / Output / Problems / REPL
 const bottomTab = ref<'output' | 'problems' | 'repl'>('output');
 const bottomCollapsed = ref(false);
-const bottomPaneHeight = ref(168);
+const bottomPaneHeight = ref(136);
 const resizingBottom = ref(false);
 let resizeStartY = 0;
-let resizeStartHeight = 168;
+let resizeStartHeight = 136;
 
 const outputEntries = ref<ConsoleOutputEntry[]>([]);
 const outputListRef = ref<HTMLElement | null>(null);
@@ -787,14 +786,14 @@ const startResizeBottom = (event: PointerEvent) => {
   event.preventDefault();
   resizingBottom.value = true;
   resizeStartY = event.clientY;
-  resizeStartHeight = bottomCollapsed.value ? 168 : bottomPaneHeight.value;
+  resizeStartHeight = bottomCollapsed.value ? 136 : bottomPaneHeight.value;
   window.addEventListener('pointermove', handleResizeMove);
   window.addEventListener('pointerup', handleResizeEnd);
 };
 
 const resetBottomHeight = () => {
   bottomCollapsed.value = false;
-  bottomPaneHeight.value = 168;
+  bottomPaneHeight.value = 136;
 };
 
 const selectBottomTab = (tab: 'output' | 'problems' | 'repl') => {
@@ -930,15 +929,14 @@ onUnmounted(() => {
           @click="leftTab = 'snippets'"
         >
           <Code2 :size="13" />
-          <span>代码片段</span>
+          <span>片段</span>
           <span class="tab-count mono-num">{{ STUDIO_SNIPPETS.length }}</span>
         </button>
       </div>
 
       <!-- Files Panel -->
       <div v-if="leftTab === 'files'" class="left-panel-body">
-        <div class="left-panel-head">
-          <span class="left-panel-kicker">工作区 .HS</span>
+        <div class="left-files-bar">
           <button
             type="button"
             class="new-file-btn"
@@ -947,7 +945,7 @@ onUnmounted(() => {
             @click="handleCreateNewFile()"
           >
             <Plus :size="13" />
-            <span>新建 .hs</span>
+            <span>新建</span>
           </button>
         </div>
 
@@ -1028,7 +1026,7 @@ onUnmounted(() => {
             v-model="snippetSearch"
             type="text"
             class="snippet-search-input"
-            placeholder="筛选片段（map / fold / 惰性...）"
+            placeholder="筛选片段..."
             aria-label="筛选代码片段"
           />
           <button
@@ -1054,12 +1052,11 @@ onUnmounted(() => {
                 v-for="snippet in group.items"
                 :key="snippet.id"
                 class="snippet-card"
+                :title="snippet.description"
               >
                 <div class="snippet-card-head">
                   <span class="snippet-title">{{ snippet.title }}</span>
-                  <span v-if="snippet.badge" class="snippet-badge mono-num">{{ snippet.badge }}</span>
                 </div>
-                <p class="snippet-desc">{{ snippet.description }}</p>
                 <pre class="snippet-code-preview mono-num">{{ snippet.code.split('\n')[0] }}</pre>
                 <div class="snippet-actions">
                   <button
@@ -1069,7 +1066,7 @@ onUnmounted(() => {
                     @click="handleInsertSnippet(snippet)"
                   >
                     <CornerDownLeft :size="11" />
-                    <span>插入光标处</span>
+                    <span>插入</span>
                   </button>
                   <button
                     type="button"
@@ -1078,7 +1075,7 @@ onUnmounted(() => {
                     @click="handleOpenSnippetInNewFile(snippet)"
                   >
                     <ExternalLink :size="11" />
-                    <span>新建打开</span>
+                    <span>新文件</span>
                   </button>
                 </div>
               </article>
@@ -1137,12 +1134,12 @@ onUnmounted(() => {
 
           <button
             type="button"
-            class="tb-btn tb-btn-ghost"
+            class="tb-btn tb-btn-ghost tb-btn-icon"
             :title="activeFile.builtIn ? '恢复当前示例初始代码' : '恢复到上次保存状态'"
+            :aria-label="activeFile.builtIn ? '恢复当前示例初始代码' : '恢复到上次保存状态'"
             @click="handleResetActiveFile"
           >
             <RotateCcw :size="13" />
-            <span class="tb-label-wide">重置</span>
           </button>
 
           <button
@@ -1180,12 +1177,12 @@ onUnmounted(() => {
               <span class="engine-dot" aria-hidden="true" />
               <Laptop v-if="engineMode === 'local-ghci'" :size="12" />
               <Cpu v-else :size="12" />
-              <span>{{ engineMode === 'local-ghci' ? '本地 GHCi' : '浏览器纯引擎' }}</span>
+              <span>{{ engineMode === 'local-ghci' ? '本地 GHCi' : '纯引擎' }}</span>
             </button>
 
             <div v-if="enginePopoverOpen" class="engine-popover" @click.stop>
               <div class="engine-popover-head">
-                <span>执行引擎模式</span>
+                <span>执行引擎</span>
                 <button
                   type="button"
                   class="engine-pop-close"
@@ -1196,7 +1193,7 @@ onUnmounted(() => {
                 </button>
               </div>
               <p class="engine-popover-note">
-                默认使用 100% 浏览器纯引擎（零网络请求、即时步进可视化）。本地 GHCi 仅在你手动点击检测时连接。
+                默认使用浏览器纯引擎，本地 GHCi 仅在手动检测后连接。
               </p>
 
               <div class="engine-mode-choices">
@@ -1356,7 +1353,7 @@ onUnmounted(() => {
             aria-live="polite"
           >
             <div v-if="outputEntries.length === 0" class="console-empty">
-              暂无运行输出。点击顶部「运行」或按 <kbd>Ctrl+Enter</kbd> 执行当前脚本。
+              按 <kbd>Ctrl+Enter</kbd> 或点击「运行」查看输出。
             </div>
             <div
               v-for="entry in outputEntries"
@@ -1364,10 +1361,8 @@ onUnmounted(() => {
               class="output-row"
               :class="`is-${entry.kind}`"
             >
+              <span class="output-dot" aria-hidden="true" />
               <span class="output-time mono-num">{{ entry.timestamp }}</span>
-              <span class="output-kind-tag">
-                {{ entry.kind === 'error' ? '错误' : entry.kind === 'result' ? '输出' : '信息' }}
-              </span>
               <div class="output-content">
                 <div class="output-headline">
                   <span class="output-title">{{ entry.title }}</span>
@@ -1389,7 +1384,7 @@ onUnmounted(() => {
           <div v-else-if="bottomTab === 'problems'" class="console-scroll problems-list">
             <div v-if="mergedDiagnostics.length === 0" class="problems-clean">
               <CheckCircle2 :size="14" class="problems-clean-icon" />
-              <span>当前文件无语法、类型或运行时错误。</span>
+              <span>无语法或运行时错误。</span>
             </div>
             <button
               v-for="diag in mergedDiagnostics"
@@ -1418,7 +1413,7 @@ onUnmounted(() => {
           <div v-else class="repl-pane">
             <div ref="replListRef" class="console-scroll repl-history">
               <div v-if="replEntries.length === 0" class="console-empty">
-                单行快速求值器（自动继承当前文件定义）。试试输入 <code>map (+10) [1..4]</code> 并按回车，支持 ↑ / ↓ 历史记录。
+                输入单行表达式按 Enter 求值（继承当前文件定义），例如 <code>map (+10) [1..4]</code>。
               </div>
               <div v-for="item in replEntries" :key="item.id" class="repl-item">
                 <div class="repl-cmd-line mono-num">
@@ -1443,7 +1438,7 @@ onUnmounted(() => {
                 v-model="replInput"
                 type="text"
                 class="repl-input mono-num"
-                placeholder="输入单行 Haskell 表达式（Enter 求值，↑/↓ 历史）..."
+                placeholder="输入表达式（Enter 求值，↑/↓ 历史）"
                 autocomplete="off"
                 spellcheck="false"
                 @keydown="handleReplKeydown"
@@ -1470,7 +1465,7 @@ onUnmounted(() => {
             @click="rightTab = 'visualizer'"
           >
             <Sparkles :size="13" />
-            <span>可视化步进</span>
+            <span>可视化</span>
           </button>
           <button
             type="button"
@@ -1491,27 +1486,25 @@ onUnmounted(() => {
         </div>
       </header>
 
-      <!-- Compact Result & Type Ribbon (always visible in Visualizer tab so result + animation coexist!) -->
+      <!-- Compact Single-Row Result & Type Ribbon -->
       <div v-if="rightTab === 'visualizer' && evalResult" class="viz-summary-strip">
         <template v-if="evalResult.ok">
           <div class="summary-value-row mono-num">
-            <span class="summary-badge-ok">结果</span>
             <span class="summary-val" :title="evalResult.value">{{ evalResult.value }}</span>
             <span class="summary-type" :title="evalResult.inferredType">
               :: {{ evalResult.inferredType }}
             </span>
           </div>
-          <div class="summary-meta-row mono-num">
-            <span><Layers :size="11" /> {{ evalResult.steps.length }} 步</span>
-            <span><Clock :size="11" /> {{ evalResult.elapsedMs }} ms</span>
-          </div>
+          <span class="summary-meta mono-num">
+            {{ evalResult.steps.length }} 步 · {{ evalResult.elapsedMs }} ms
+          </span>
         </template>
         <template v-else>
           <div class="summary-error-row">
             <div class="summary-error-text">
               <AlertCircle :size="13" class="summary-err-icon" />
               <span v-if="evalResult.diagnostics[0]">
-                第 {{ evalResult.diagnostics[0].line }} 行 · 第 {{ evalResult.diagnostics[0].column }} 列：{{ evalResult.diagnostics[0].message }}
+                L{{ evalResult.diagnostics[0].line }}:{{ evalResult.diagnostics[0].column }} · {{ evalResult.diagnostics[0].message }}
               </span>
               <span v-else>求值失败，请查看错误诊断。</span>
             </div>
@@ -1522,7 +1515,7 @@ onUnmounted(() => {
               @click="focusDiagnosticLocation(evalResult.diagnostics[0])"
             >
               <Crosshair :size="12" />
-              <span>定位错误</span>
+              <span>定位</span>
             </button>
           </div>
         </template>
@@ -1540,14 +1533,14 @@ onUnmounted(() => {
       <!-- Tab 2: Result & Semantic Explanation -->
       <div v-else class="right-pane-scroll explanation-scroll">
         <div v-if="!evalResult" class="explanation-empty">
-          点击「运行」执行当前文件后，此处将显示最终求值结果、推导类型与逐步中文解释。
+          运行当前文件后显示求值结果与逐步解释。
         </div>
 
         <!-- Successful Result & Step Explanations -->
         <template v-else-if="evalResult.ok">
           <div class="result-card">
-            <div class="result-card-head">
-              <span class="result-card-kicker">最终求值结果</span>
+            <div class="result-value-wrap">
+              <pre class="result-value-block mono-num">{{ evalResult.value }}</pre>
               <button
                 type="button"
                 class="copy-result-btn"
@@ -1559,7 +1552,6 @@ onUnmounted(() => {
                 <span>{{ copiedResult ? '已复制' : '复制' }}</span>
               </button>
             </div>
-            <pre class="result-value-block mono-num">{{ evalResult.value }}</pre>
             <div class="result-metrics-grid">
               <div class="metric-box">
                 <span class="metric-label">推导类型</span>
@@ -1624,7 +1616,6 @@ onUnmounted(() => {
           <section class="steps-explain-section">
             <div class="steps-explain-head">
               <h3>逐步语义解释</h3>
-              <span class="steps-hint">点击任意步骤同步可视化</span>
             </div>
 
             <ol class="steps-explain-list">
@@ -1649,16 +1640,18 @@ onUnmounted(() => {
                   </span>
                   <span class="explain-step-title">{{ step.title }}</span>
                   <span class="explain-step-rule">{{ step.rule }}</span>
+                  <button
+                    type="button"
+                    class="explain-jump-btn"
+                    title="在可视化动画中查看此步"
+                    @click.stop="jumpToVisualizerStep(idx)"
+                  >
+                    <Play :size="10" />
+                    <span>动画</span>
+                  </button>
                 </div>
                 <code class="explain-step-expr mono-num">{{ step.expression }}</code>
                 <p class="explain-step-body">{{ step.explanation }}</p>
-                <button
-                  type="button"
-                  class="explain-jump-btn"
-                  @click.stop="jumpToVisualizerStep(idx)"
-                >
-                  <span>在动画中查看此步</span>
-                </button>
               </li>
             </ol>
           </section>
@@ -1672,7 +1665,7 @@ onUnmounted(() => {
               <div>
                 <h3 class="error-banner-title">代码求值未通过</h3>
                 <p class="error-banner-sub">
-                  共检测到 {{ evalResult.diagnostics.length }} 处问题，点击下方按钮可立即定位到编辑器出错行。
+                  共 {{ evalResult.diagnostics.length }} 处问题，点击下方定位至出错行。
                 </p>
               </div>
             </div>
@@ -1710,8 +1703,8 @@ onUnmounted(() => {
 
 <style scoped>
 .studio-workbench {
-  --studio-left-w: 236px;
-  --studio-right-w: 420px;
+  --studio-left-w: 208px;
+  --studio-right-w: 556px;
 
   width: 100%;
   height: calc(100vh - var(--header-height));
@@ -1730,8 +1723,8 @@ onUnmounted(() => {
 
 @media (max-width: 1360px) {
   .studio-workbench {
-    --studio-left-w: 216px;
-    --studio-right-w: 376px;
+    --studio-left-w: 194px;
+    --studio-right-w: 472px;
   }
 }
 
@@ -1749,7 +1742,7 @@ onUnmounted(() => {
 }
 
 .left-tabs {
-  height: 40px;
+  height: 36px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   border-bottom: 1px solid var(--border-subtle);
@@ -1761,13 +1754,16 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.34rem;
+  gap: 0.28rem;
+  min-width: 0;
+  padding: 0 0.25rem;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 0.77rem;
+  font-size: 0.75rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
@@ -1784,11 +1780,11 @@ onUnmounted(() => {
 }
 
 .tab-count {
-  font-size: 0.67rem;
-  padding: 0.04rem 0.32rem;
-  border-radius: 999px;
-  background-color: var(--bg-elevated);
+  font-size: 0.65rem;
+  font-weight: 500;
   color: var(--ink-muted);
+  opacity: 0.76;
+  white-space: nowrap;
 }
 
 .left-panel-body {
@@ -1799,40 +1795,34 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.left-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.52rem 0.68rem;
-  border-bottom: 1px solid var(--border-subtle);
+.left-files-bar {
+  padding: 0.36rem 0.38rem 0.22rem;
   flex-shrink: 0;
 }
 
-.left-panel-kicker {
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--ink-muted);
-}
-
 .new-file-btn {
+  width: 100%;
+  height: 26px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.24rem;
-  padding: 0.22rem 0.48rem;
+  padding: 0 0.48rem;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--accent-border);
-  background-color: var(--accent-soft);
-  color: var(--accent);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  color: var(--ink-secondary);
   font-size: 0.72rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
 .new-file-btn:hover {
-  background-color: var(--accent);
-  color: var(--accent-contrast);
+  border-color: var(--accent-border);
+  background-color: var(--accent-soft);
+  color: var(--accent);
 }
 
 .file-tree-list {
@@ -1841,7 +1831,7 @@ onUnmounted(() => {
   overflow-y: auto;
   list-style: none;
   margin: 0;
-  padding: 0.36rem 0.35rem 0.75rem;
+  padding: 0.16rem 0.32rem 0.75rem;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1851,8 +1841,8 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.42rem 0.48rem;
+  gap: 0.32rem;
+  padding: 0.36rem 0.4rem;
   border-radius: var(--radius-sm);
   color: var(--ink-secondary);
   cursor: pointer;
@@ -1878,7 +1868,7 @@ onUnmounted(() => {
 .file-name {
   flex: 1;
   min-width: 0;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
@@ -2017,13 +2007,13 @@ onUnmounted(() => {
 }
 
 .snippet-card {
-  padding: 0.48rem 0.54rem;
+  padding: 0.42rem 0.48rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 0.26rem;
 }
 
 .snippet-card-head {
@@ -2034,25 +2024,13 @@ onUnmounted(() => {
 }
 
 .snippet-title {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: var(--ink-primary);
   line-height: 1.3;
-}
-
-.snippet-badge {
-  font-size: 0.64rem;
-  padding: 0.04rem 0.32rem;
-  border-radius: 3px;
-  background-color: var(--bg-elevated);
-  color: var(--ink-muted);
-  flex-shrink: 0;
-}
-
-.snippet-desc {
-  font-size: 0.7rem;
-  line-height: 1.38;
-  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .snippet-code-preview {
@@ -2129,12 +2107,13 @@ onUnmounted(() => {
 }
 
 .studio-toolbar {
-  height: 44px;
-  padding: 0 0.7rem;
+  height: 40px;
+  padding: 0 0.62rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  flex-wrap: nowrap;
+  gap: 0.45rem;
   border-bottom: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
   flex-shrink: 0;
@@ -2144,7 +2123,7 @@ onUnmounted(() => {
 .toolbar-file-meta {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
@@ -2156,10 +2135,7 @@ onUnmounted(() => {
   gap: 0.32rem;
   min-width: 0;
   max-width: 100%;
-  padding: 0.22rem 0.5rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-canvas);
+  overflow: hidden;
   font-size: 0.76rem;
   font-weight: 600;
   color: var(--ink-primary);
@@ -2211,25 +2187,27 @@ onUnmounted(() => {
 .toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 0.36rem;
+  flex-wrap: nowrap;
+  gap: 0.3rem;
   flex-shrink: 0;
 }
 
 .example-select-wrap {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .example-select {
-  height: 28px;
-  line-height: 26px;
-  max-width: 184px;
-  padding: 0 0.45rem;
+  height: 26px;
+  line-height: 24px;
+  max-width: 148px;
+  padding: 0 0.4rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
   color: var(--ink-secondary);
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -2244,10 +2222,11 @@ onUnmounted(() => {
 
 @media (max-width: 1360px) {
   .example-select {
-    max-width: 156px;
+    max-width: 126px;
   }
+}
 
-  .tb-label-wide,
+@media (max-width: 1340px) {
   .tb-kbd {
     display: none;
   }
@@ -2257,15 +2236,21 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.28rem;
-  height: 28px;
-  padding: 0 0.56rem;
+  gap: 0.24rem;
+  height: 26px;
+  padding: 0 0.48rem;
   border-radius: var(--radius-sm);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.tb-btn-icon {
+  width: 26px;
+  padding: 0;
 }
 
 .tb-btn-ghost {
@@ -2295,7 +2280,7 @@ onUnmounted(() => {
   border: 1px solid var(--accent);
   background-color: var(--accent);
   color: var(--accent-contrast);
-  padding: 0 0.68rem;
+  padding: 0 0.6rem;
 }
 
 .tb-btn-primary:hover:not(:disabled) {
@@ -2310,8 +2295,8 @@ onUnmounted(() => {
 
 .tb-kbd {
   margin-left: 0.12rem;
-  padding: 0.02rem 0.26rem;
-  font-size: 0.63rem;
+  padding: 0.02rem 0.24rem;
+  font-size: 0.62rem;
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: rgba(255, 255, 255, 0.14);
@@ -2322,19 +2307,20 @@ onUnmounted(() => {
 /* Engine Popover */
 .studio-engine-wrap {
   position: relative;
+  flex-shrink: 0;
 }
 
 .engine-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.28rem;
-  height: 28px;
-  padding: 0 0.5rem;
+  gap: 0.24rem;
+  height: 26px;
+  padding: 0 0.46rem;
   border-radius: 999px;
   border: 1px solid var(--accent-border);
   background-color: var(--accent-soft);
   color: var(--accent);
-  font-size: 0.71rem;
+  font-size: 0.7rem;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -2350,6 +2336,11 @@ onUnmounted(() => {
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  background-color: var(--semantic-ok);
+  flex-shrink: 0;
+}
+
+.engine-pill.is-local .engine-dot {
   background-color: currentColor;
 }
 
@@ -2662,8 +2653,8 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: baseline;
-  gap: 0.45rem;
-  padding: 0.32rem 0.46rem;
+  gap: 0.42rem;
+  padding: 0.28rem 0.46rem;
   border-radius: var(--radius-sm);
   background-color: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
@@ -2675,23 +2666,26 @@ onUnmounted(() => {
   background-color: var(--semantic-error-soft);
 }
 
+.output-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--semantic-ok);
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.output-row.is-error .output-dot {
+  background-color: var(--semantic-error);
+}
+
+.output-row.is-info .output-dot {
+  background-color: var(--accent);
+}
+
 .output-time {
   font-size: 0.67rem;
   color: var(--ink-muted);
-}
-
-.output-kind-tag {
-  font-size: 0.65rem;
-  font-weight: 700;
-  padding: 0.04rem 0.32rem;
-  border-radius: 3px;
-  background-color: var(--accent-soft);
-  color: var(--accent);
-}
-
-.output-row.is-error .output-kind-tag {
-  background-color: var(--semantic-error);
-  color: #fff;
 }
 
 .output-content {
@@ -2967,7 +2961,7 @@ onUnmounted(() => {
 }
 
 .right-header {
-  height: 40px;
+  height: 36px;
   border-bottom: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
   flex-shrink: 0;
@@ -2983,13 +2977,14 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.34rem;
+  gap: 0.32rem;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 0.77rem;
+  font-size: 0.75rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
@@ -3012,37 +3007,33 @@ onUnmounted(() => {
   background-color: var(--semantic-error);
 }
 
-/* Compact Result & Type Ribbon above Visualizer */
+/* Compact Single-Row Result & Type Ribbon above Visualizer */
 .viz-summary-strip {
-  padding: 0.46rem 0.72rem;
+  min-height: 34px;
+  padding: 0.32rem 0.72rem;
   border-bottom: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
   display: flex;
-  flex-direction: column;
-  gap: 0.24rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .summary-value-row {
+  flex: 1 1 auto;
   display: flex;
   align-items: baseline;
-  gap: 0.4rem;
+  gap: 0.42rem;
   min-width: 0;
-  font-size: 0.78rem;
-}
-
-.summary-badge-ok {
-  font-family: var(--font-sans);
-  font-size: 0.65rem;
-  font-weight: 700;
-  padding: 0.06rem 0.34rem;
-  border-radius: 3px;
-  background-color: var(--semantic-ok-soft);
-  color: var(--semantic-ok);
-  flex-shrink: 0;
+  overflow: hidden;
+  font-size: 0.79rem;
 }
 
 .summary-val {
+  flex: 0 1 auto;
+  min-width: 0;
   font-weight: 700;
   color: var(--ink-primary);
   overflow: hidden;
@@ -3051,29 +3042,26 @@ onUnmounted(() => {
 }
 
 .summary-type {
-  font-size: 0.72rem;
+  flex: 1 2 auto;
+  min-width: 0;
+  font-size: 0.71rem;
   color: var(--accent);
+  opacity: 0.88;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex-shrink: 1;
 }
 
-.summary-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
+.summary-meta {
+  flex-shrink: 0;
   font-size: 0.68rem;
   color: var(--ink-muted);
-}
-
-.summary-meta-row span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.22rem;
+  white-space: nowrap;
 }
 
 .summary-error-row {
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3144,50 +3132,53 @@ onUnmounted(() => {
 
 /* Result Card */
 .result-card {
-  padding: 0.72rem 0.78rem;
+  padding: 0.65rem 0.72rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.5rem;
 }
 
-.result-card-head {
+.result-value-wrap {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-}
-
-.result-card-kicker {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--ink-secondary);
+  gap: 0.5rem;
+  padding: 0.52rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-code);
 }
 
 .copy-result-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.24rem;
-  padding: 0.16rem 0.44rem;
+  gap: 0.22rem;
+  padding: 0.16rem 0.42rem;
   border-radius: 4px;
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface);
-  color: var(--ink-secondary);
-  font-size: 0.69rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--ink-code);
+  opacity: 0.78;
+  font-size: 0.68rem;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
+  transition: opacity 0.14s ease, border-color 0.14s ease;
 }
 
 .copy-result-btn:hover {
+  opacity: 1;
   border-color: var(--accent);
-  color: var(--accent);
 }
 
 .result-value-block {
+  flex: 1;
+  min-width: 0;
   margin: 0;
-  padding: 0.58rem 0.68rem;
-  border-radius: var(--radius-sm);
-  background-color: var(--bg-code);
+  padding: 0.04rem 0;
+  background: transparent;
   color: var(--ink-code);
   font-size: 0.84rem;
   line-height: 1.5;
@@ -3343,14 +3334,9 @@ onUnmounted(() => {
 }
 
 .steps-explain-head h3 {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   color: var(--ink-primary);
-}
-
-.steps-hint {
-  font-size: 0.69rem;
-  color: var(--ink-muted);
 }
 
 .steps-explain-list {
@@ -3434,16 +3420,20 @@ onUnmounted(() => {
 }
 
 .explain-jump-btn {
-  align-self: flex-start;
-  margin-top: 0.08rem;
-  padding: 0.14rem 0.44rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+  padding: 0.1rem 0.38rem;
   border-radius: 4px;
   border: 1px solid var(--accent-border);
   background-color: var(--bg-surface);
   color: var(--accent);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .explain-jump-btn:hover {

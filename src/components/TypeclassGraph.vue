@@ -375,15 +375,9 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
 
 <template>
   <section class="typeclass-lab" aria-label="类型类图谱与 Typed Holes">
-    <!-- Editorial Masthead -->
+    <!-- Compact Header + Tab Switcher -->
     <header class="lab-header">
-      <div class="lab-header-text">
-        <p class="lab-eyebrow mono-num">GHC 标准库类型类与类型推导</p>
-        <h2 class="lab-title">类型类图谱与 Typed Holes</h2>
-        <p class="lab-subtitle">
-          点击任意节点先看一句话直觉，再对照签名、代数定律与常见实例；或切换到 Typed Holes，通过填入候选表达式体验 Hindley-Milner 类型统一推导。
-        </p>
-      </div>
+      <h2 class="lab-title">类型类图谱</h2>
 
       <!-- Segmented Tab Switcher -->
       <div class="lab-tabs" role="tablist" aria-label="实验室视图切换">
@@ -440,7 +434,6 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
             </span>
           </div>
           <div class="graph-bar-tools">
-            <span class="graph-hint">点击或方向键 / Tab 切换节点</span>
             <button
               type="button"
               class="graph-fit-btn"
@@ -535,9 +528,6 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
                 />
                 <text :x="cluster.x + 12" :y="cluster.y + 19" class="cluster-label">
                   {{ cluster.labelZh }}
-                </text>
-                <text :x="cluster.x + cluster.width - 10" :y="cluster.y + 19" text-anchor="end" class="cluster-label-en">
-                  {{ cluster.labelEn }}
                 </text>
               </g>
             </g>
@@ -1142,60 +1132,32 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
 .typeclass-lab {
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: clamp(1.25rem, 3vw, 2.25rem) clamp(0.9rem, 2.5vw, 1.5rem) 4rem;
+  padding: clamp(0.95rem, 1.8vw, 1.35rem) clamp(0.9rem, 2.5vw, 1.5rem) 3.5rem;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 1.05rem;
 }
 
 /* =========================================
-   Editorial Masthead & Tab Switcher
+   Compact Header & Tab Switcher
    ========================================= */
 .lab-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 1.25rem;
-  padding-bottom: 1.25rem;
+  gap: 0.75rem 1.25rem;
+  padding-bottom: 0.85rem;
   border-bottom: 1px solid var(--border-subtle);
-}
-
-.lab-header-text {
-  max-width: 680px;
-}
-
-.lab-eyebrow {
-  font-size: 0.72rem;
-  letter-spacing: 0.11em;
-  color: var(--accent);
-  font-weight: 600;
-  margin-bottom: 0.35rem;
 }
 
 .lab-title {
   font-family: var(--font-display);
-  font-size: clamp(1.65rem, 2.8vw, 2.25rem);
+  font-size: clamp(1.45rem, 2.4vw, 1.85rem);
   font-weight: 600;
-  line-height: 1.22;
+  line-height: 1.2;
   color: var(--ink-primary);
   letter-spacing: -0.01em;
-}
-
-.lab-subtitle {
-  margin-top: 0.5rem;
-  font-size: 0.92rem;
-  line-height: 1.72;
-  color: var(--ink-secondary);
-}
-
-.lab-subtitle code {
-  font-size: 0.85em;
-  padding: 0.08em 0.34em;
-  border-radius: 4px;
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  color: var(--ink-primary);
 }
 
 .lab-tabs {
@@ -1325,11 +1287,6 @@ const getNodeAriaLabel = (node: TypeclassNode): string => {
   align-items: center;
   gap: 0.65rem;
   flex-wrap: wrap;
-}
-
-.graph-hint {
-  font-size: 0.76rem;
-  color: var(--ink-muted);
 }
 
 .graph-fit-btn {
