@@ -1,6 +1,12 @@
 <script lang="ts">
-// Shared across drawer and sandbox instances so a dispatched nonce executes once
-// even when GhciWorkbench mounts lazily or switches between drawer and sandbox mode.
+export interface IncomingGhciCode {
+  code: string;
+  label?: string;
+  nonce: number;
+}
+
+// Shared across drawer remounts so a dispatched nonce executes once
+// even when GhciWorkbench mounts lazily.
 let lastHandledIncomingNonce = 0;
 </script>
 
@@ -34,15 +40,29 @@ import {
   resetOfflineSession,
   type GhciCommand,
   type GhciEngineMode,
+  type GhciEvalResult,
   type GhciHealthStatus,
   type GhciPreferredMode,
 } from '../services/ghciEngine';
+import { PRELUDE_COMPLETIONS } from '../data/studioWorkspace';
+import HaskellEditor from './studio/HaskellEditor.vue';
 
-export interface IncomingGhciCode {
-  code: string;
-  label?: string;
-  nonce: number;
-}
+const DRAWER_SESSION_ID = 'drawer';
+
+type SessionAwareEval = (
+  rawCode: string,
+  options: {
+    command?: GhciCommand;
+    preferredMode?: GhciPreferredMode;
+    health?: GhciHealthStatus;
+    sessionId?: string;
+  },
+) => Promise<GhciEvalResult>;
+
+type SessionAwareReset = (sessionId?: string) => void;
+
+const evalInDrawerSession = evaluateHaskell as SessionAwareEval;
+const resetDrawerSession = resetOfflineSession as SessionAwareReset;
 
 interface ReplEntry {
   id: number;
@@ -59,21 +79,20 @@ interface ReplEntry {
   fallbackNotice?: string;
 }
 
-const props = withDefaults(
-  defineProps<{
-    open: boolean;
-    embedded?: boolean;
-    incomingCode?: IncomingGhciCode | null;
-  }>(),
-  {
-    embedded: false,
-  },
-);
+const props = defineProps<{
+  open: boolean;
+  incomingCode?: IncomingGhciCode | null;
+}>();
 
 const emit = defineEmits<{
   (e: 'update:open', val: boolean): void;
   (e: 'open-in-workbench', code: string, label?: string): void;
 }>();
+
+interface HaskellEditorHandle {
+  focus: () => void;
+  insertAtCursor: (text: string) => void;
+}
 
 const PRESET_CHIPS: { label: string; code: string; command?: GhciCommand }[] = [
   { label: 'foldl (-) 0 [1..4]', code: 'foldl (-) 0 [1..4]' },
@@ -137,8 +156,35 @@ const historyCursor = ref(-1);
 const copiedId = ref<number | null>(null);
 
 const terminalBodyRef = ref<HTMLElement | null>(null);
-const editorTextareaRef = ref<HTMLTextAreaElement | null>(null);
+const editorRef = ref<HaskellEditorHandle | null>(null);
 let nextEntryId = 1;
+
+interface FormattedError {
+  headline: string;
+  details: string;
+  suggestion?: string;
+}
+
+const formatReplError = (stderr: string): FormattedError => {
+  const lines = stderr
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim().length > 0);
+  if (lines.length === 0) {
+    return { headline: '求值失败', details: '' };
+  }
+  const suggestionIdx = lines.findIndex((line) =>
+    /^(?:提示|建议|Hint|Suggestion|Perhaps you meant)/i.test(line.trim()),
+  );
+  let suggestion: string | undefined;
+  const bodyLines = [...lines];
+  if (suggestionIdx >= 0) {
+    suggestion = bodyLines.splice(suggestionIdx).join('\n');
+  }
+  const headline = bodyLines[0] ?? lines[0]!;
+  const details = bodyLines.slice(1).join('\n');
+  return { headline, details, suggestion };
+};
 
 const effectiveEngine = computed<GhciEngineMode>(() =>
   getEffectiveEngine(health.value, preferredMode.value),
@@ -190,14 +236,21 @@ const runCode = async (overrideCommand?: GhciCommand, overrideCode?: string, ove
           : 'eval');
 
   const displayCode =
-    overrideCommand === 'type' && !/^:(?:type|t)\s+/i.test(raw) ? `:t ${raw}` : raw;
+    overrideCommand === 'type' && !/^:(?:type|t)\s+/i.test(raw)
+      ? `:t ${raw}`
+      : overrideCommand === 'kind' && !/^:(?:kind|k)\s+/i.test(raw)
+        ? `:k ${raw}`
+        : overrideCommand === 'info' && !/^:(?:info|i)\s+/i.test(raw)
+          ? `:info ${raw}`
+          : raw;
 
   running.value = true;
   try {
-    const res = await evaluateHaskell(raw, {
+    const res = await evalInDrawerSession(raw, {
       command: overrideCommand ?? 'eval',
       preferredMode: preferredMode.value,
       health: health.value,
+      sessionId: DRAWER_SESSION_ID,
     });
 
     entries.value.push({
@@ -226,11 +279,25 @@ const runCode = async (overrideCommand?: GhciCommand, overrideCode?: string, ove
   }
 };
 
-const handleTypeCheck = () => {
+const handleQuickCommand = (cmd: 'type' | 'kind' | 'info') => {
   const raw = editorCode.value.trim();
-  if (!raw) return;
+  const prefix = cmd === 'type' ? ':t ' : cmd === 'kind' ? ':k ' : ':info ';
+  if (!raw) {
+    editorCode.value = prefix;
+    nextTick(() => editorRef.value?.focus());
+    return;
+  }
   const cleaned = raw.replace(/^:(?:type|t|kind|k|info|i)\s+/i, '').trim();
-  void runCode('type', cleaned);
+  if (!cleaned) {
+    editorCode.value = prefix;
+    nextTick(() => editorRef.value?.focus());
+    return;
+  }
+  void runCode(cmd, cleaned);
+};
+
+const handleTypeCheck = () => {
+  handleQuickCommand('type');
 };
 
 const handlePresetClick = (preset: { label: string; code: string; command?: GhciCommand }) => {
@@ -244,13 +311,13 @@ const handleClearTerminal = () => {
 };
 
 const handleResetSession = () => {
-  resetOfflineSession();
+  resetDrawerSession(DRAWER_SESSION_ID);
   entries.value.push({
     id: nextEntryId++,
     code: ':reset',
     command: 'eval',
     ok: true,
-    stdout: '已重置离线会话环境与 let 绑定。',
+    stdout: '已重置 GHCi 抽屉离线会话环境与 let 绑定。',
     stderr: '',
     engine: 'builtin-offline',
     elapsedMs: 0,
@@ -272,42 +339,32 @@ const handleCopyOutput = async (entry: ReplEntry) => {
   }
 };
 
-const handleEditorKeydown = (e: KeyboardEvent) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-    e.preventDefault();
-    if (e.shiftKey) {
-      handleTypeCheck();
-    } else {
-      void runCode();
-    }
-    return;
+const handleHistoryPrev = () => {
+  if (commandHistory.value.length === 0) return;
+  if (historyCursor.value > 0) {
+    historyCursor.value--;
+    editorCode.value = commandHistory.value[historyCursor.value] ?? '';
   }
+};
 
-  // History navigation when editor is single-line
-  if (!editorCode.value.includes('\n') && commandHistory.value.length > 0) {
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (historyCursor.value > 0) {
-        historyCursor.value--;
-        editorCode.value = commandHistory.value[historyCursor.value] ?? '';
-      }
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (historyCursor.value < commandHistory.value.length - 1) {
-        historyCursor.value++;
-        editorCode.value = commandHistory.value[historyCursor.value] ?? '';
-      } else {
-        historyCursor.value = commandHistory.value.length;
-        editorCode.value = '';
-      }
-    }
+const handleHistoryNext = () => {
+  if (commandHistory.value.length === 0) return;
+  if (historyCursor.value < commandHistory.value.length - 1) {
+    historyCursor.value++;
+    editorCode.value = commandHistory.value[historyCursor.value] ?? '';
+  } else {
+    historyCursor.value = commandHistory.value.length;
+    editorCode.value = '';
   }
 };
 
 const handleGlobalKeydown = (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && props.open && !props.embedded) {
-    emit('update:open', false);
+  if (e.key !== 'Escape' || !props.open) return;
+  // Let App.vue close the shortcuts modal first if it is currently open
+  if (typeof document !== 'undefined' && document.querySelector('.shortcuts-dialog')) {
+    return;
   }
+  emit('update:open', false);
 };
 
 const closeDrawer = () => {
@@ -323,7 +380,7 @@ const handleOpenInWorkbench = () => {
 // `immediate: true` + `flush: 'post'` ensures the very first click executes
 // immediately even when GhciWorkbench is asynchronously mounted on demand.
 watch(
-  [() => props.incomingCode?.nonce, () => props.open || props.embedded],
+  [() => props.incomingCode?.nonce, () => props.open],
   async ([nonce, isVisible]) => {
     const incoming = props.incomingCode;
     if (!isVisible || !nonce || !incoming || nonce === lastHandledIncomingNonce) return;
@@ -332,17 +389,17 @@ watch(
     sourceLabel.value = incoming.label;
     await nextTick();
     await runCode(undefined, incoming.code, incoming.label);
-    editorTextareaRef.value?.focus();
+    editorRef.value?.focus();
   },
   { immediate: true, flush: 'post' },
 );
 
 watch(
-  () => props.open || props.embedded,
+  () => props.open,
   async (isOpen) => {
     if (isOpen) {
       await nextTick();
-      editorTextareaRef.value?.focus();
+      editorRef.value?.focus();
       await scrollTerminalToBottom();
     }
   },
@@ -358,8 +415,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="body" :disabled="embedded">
-    <Transition v-if="!embedded" name="ghci-fade">
+  <Teleport to="body">
+    <Transition name="ghci-fade">
       <div
         v-if="open"
         class="ghci-backdrop"
@@ -368,16 +425,13 @@ onUnmounted(() => {
       />
     </Transition>
 
-    <Transition :name="embedded ? '' : 'ghci-slide'">
+    <Transition name="ghci-slide">
       <aside
-        v-if="open || embedded"
+        v-if="open"
         class="ghci-drawer"
-        :class="{
-          'ghci-drawer--expanded': expanded && !embedded,
-          'ghci-drawer--embedded': embedded,
-        }"
-        :role="embedded ? 'region' : 'dialog'"
-        :aria-modal="embedded ? undefined : 'false'"
+        :class="{ 'ghci-drawer--expanded': expanded }"
+        role="dialog"
+        aria-modal="false"
         aria-label="GHCi 交互工作台"
       >
         <!-- Editorial Paper Top Chrome -->
@@ -390,7 +444,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-if="!embedded" class="ghci-header-controls">
+          <div class="ghci-header-controls">
             <button
               type="button"
               class="ghci-icon-btn"
@@ -582,7 +636,16 @@ onUnmounted(() => {
             </div>
 
             <pre v-if="entry.stdout" class="repl-output mono-num">{{ entry.stdout }}</pre>
-            <pre v-if="entry.stderr" class="repl-error mono-num">{{ entry.stderr }}</pre>
+            <div v-if="entry.stderr" class="repl-error-box mono-num" role="alert">
+              <div class="repl-error-head">
+                <span class="repl-error-badge">错误</span>
+                <span class="repl-error-summary">{{ formatReplError(entry.stderr).headline }}</span>
+              </div>
+              <pre v-if="formatReplError(entry.stderr).details" class="repl-error-detail">{{ formatReplError(entry.stderr).details }}</pre>
+              <p v-if="formatReplError(entry.stderr).suggestion" class="repl-error-tip">
+                {{ formatReplError(entry.stderr).suggestion }}
+              </p>
+            </div>
             <p
               v-if="entry.ok && !entry.stdout && !entry.stderr"
               class="repl-empty-output mono-num"
@@ -611,7 +674,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Multi-line Code Editor + Action Controls -->
+        <!-- Multi-line Syntax-Highlighted Editor + Quick Commands + Action Controls -->
         <div class="ghci-editor-area">
           <div class="editor-label-row">
             <span class="editor-prompt-tag mono-num">
@@ -621,20 +684,61 @@ onUnmounted(() => {
             <span v-if="sourceLabel" class="editor-incoming-badge">
               来源：{{ sourceLabel }}
             </span>
-            <span class="editor-shortcut-hint mono-num">Ctrl+Enter 运行 · Shift+Ctrl+Enter 检查 :t</span>
+            <div class="quick-cmd-pills mono-num" aria-label="GHCi 快捷命令">
+              <button
+                type="button"
+                class="quick-cmd-pill"
+                :disabled="running"
+                title="查询当前表达式的类型 (:t)"
+                @click="handleQuickCommand('type')"
+              >
+                :t
+              </button>
+              <button
+                type="button"
+                class="quick-cmd-pill"
+                :disabled="running"
+                title="查询当前类型的 Kind (:k)"
+                @click="handleQuickCommand('kind')"
+              >
+                :k
+              </button>
+              <button
+                type="button"
+                class="quick-cmd-pill"
+                :disabled="running"
+                title="查看类型类或符号定义 (:info)"
+                @click="handleQuickCommand('info')"
+              >
+                :info
+              </button>
+              <button
+                type="button"
+                class="quick-cmd-pill quick-cmd-pill--reset"
+                :disabled="running"
+                title="重置 GHCi 抽屉会话绑定 (:reset)"
+                @click="handleResetSession"
+              >
+                :reset
+              </button>
+            </div>
           </div>
 
-          <textarea
-            ref="editorTextareaRef"
-            v-model="editorCode"
-            class="ghci-textarea mono-num"
-            rows="3"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            placeholder="输入 Haskell 表达式、多行 let/main 定义，或 :t / :k / :info 命令..."
-            @keydown="handleEditorKeydown"
-          />
+          <div class="ghci-editor-shell">
+            <HaskellEditor
+              ref="editorRef"
+              v-model="editorCode"
+              :compact="true"
+              :completions="PRELUDE_COMPLETIONS"
+              :enable-history-arrows="true"
+              min-height="96px"
+              placeholder="输入 Haskell 表达式、多行 let/main 定义，或 :t / :k / :info 命令..."
+              @run="runCode()"
+              @type-check="handleTypeCheck"
+              @history-prev="handleHistoryPrev"
+              @history-next="handleHistoryNext"
+            />
+          </div>
 
           <div class="editor-actions">
             <div class="actions-primary">
@@ -659,14 +763,13 @@ onUnmounted(() => {
               </button>
 
               <button
-                v-if="!embedded"
                 type="button"
                 class="ghci-btn-type"
                 title="在 4 区编程工作台中打开并运行动画可视化"
                 @click="handleOpenInWorkbench"
               >
                 <Sparkles :size="14" />
-                <span>在工作台可视化运行</span>
+                <span>工作台可视化</span>
               </button>
             </div>
 
@@ -723,21 +826,6 @@ onUnmounted(() => {
 
 .ghci-drawer--expanded {
   width: min(860px, 96vw);
-}
-
-.ghci-drawer--embedded {
-  position: relative;
-  top: auto;
-  right: auto;
-  bottom: auto;
-  z-index: 1;
-  width: 100%;
-  height: calc(100dvh - var(--header-height) - 2rem);
-  min-height: 540px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-paper);
-  overflow: hidden;
 }
 
 /* Header */
@@ -1268,14 +1356,57 @@ onUnmounted(() => {
   word-break: break-word;
 }
 
-.repl-error {
-  margin: 0;
-  padding: 0.45rem 0.6rem;
+.repl-error-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  padding: 0.5rem 0.65rem;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.28);
-  color: #f6b0b0;
-  font-size: 0.79rem;
+  border-left: 2.5px solid #e57373;
+  font-size: 0.78rem;
   line-height: 1.5;
+}
+
+.repl-error-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.42rem;
+  color: #f8b8b8;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.repl-error-badge {
+  flex-shrink: 0;
+  padding: 0.04rem 0.34rem;
+  border-radius: 3px;
+  background: rgba(229, 115, 115, 0.24);
+  color: #ffc5c5;
+  font-size: 0.67rem;
+  font-weight: 700;
+}
+
+.repl-error-summary {
+  white-space: pre-wrap;
+}
+
+.repl-error-detail {
+  margin: 0;
+  color: rgba(246, 176, 176, 0.88);
+  font-family: inherit;
+  font-size: 0.76rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.repl-error-tip {
+  margin: 0.1rem 0 0;
+  padding: 0.3rem 0.48rem;
+  border-radius: 4px;
+  background: rgba(110, 196, 178, 0.14);
+  color: #b7e2d9;
+  font-size: 0.74rem;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1356,31 +1487,44 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.editor-shortcut-hint {
-  color: var(--ink-muted, #7c8290);
-  font-size: 0.7rem;
+.quick-cmd-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  margin-left: auto;
 }
 
-.ghci-textarea {
-  width: 100%;
-  resize: vertical;
-  min-height: 76px;
-  max-height: 220px;
-  padding: 0.65rem 0.75rem;
-  border-radius: var(--radius-sm, 6px);
-  border: 1px solid var(--border-strong, rgba(24, 26, 31, 0.22));
-  background: var(--bg-code, #1b1e24);
-  color: var(--ink-code, #e6eaf0);
+.quick-cmd-pill {
+  padding: 0.14rem 0.46rem;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle, rgba(24, 26, 31, 0.15));
+  background: var(--bg-canvas, #f7f5f0);
+  color: var(--ink-secondary, #525866);
   font-family: var(--font-mono, monospace);
-  font-size: 0.84rem;
-  line-height: 1.55;
-  outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
-.ghci-textarea:focus {
+.quick-cmd-pill:hover:not(:disabled) {
   border-color: var(--accent, #1e5a50);
-  box-shadow: 0 0 0 3px var(--accent-soft, rgba(30, 90, 80, 0.14));
+  background: var(--accent-soft, rgba(30, 90, 80, 0.1));
+  color: var(--accent, #1e5a50);
+}
+
+.quick-cmd-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ghci-editor-shell {
+  width: 100%;
+  height: 108px;
+  min-height: 96px;
+  max-height: 220px;
+  display: flex;
+  flex-direction: column;
 }
 
 .editor-actions {
@@ -1467,6 +1611,7 @@ onUnmounted(() => {
 .ghci-probe-btn:focus-visible,
 .ghci-mode-select:focus-visible,
 .preset-chip:focus-visible,
+.quick-cmd-pill:focus-visible,
 .starter-card:focus-visible,
 .entry-action-btn:focus-visible,
 .ghci-btn-run:focus-visible,

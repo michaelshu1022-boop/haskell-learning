@@ -6,9 +6,16 @@
  * Tier 3: builtin-offline    — Zero-dependency in-browser lazy Haskell evaluator + Hindley-Milner type inferencer
  */
 
+import { desugarHaskellLayout } from '../engine/haskellLayout';
+
 export type GhciEngineMode = 'local-ghci' | 'haskell-playground' | 'builtin-offline';
 export type GhciPreferredMode = 'auto' | GhciEngineMode;
 export type GhciCommand = 'eval' | 'type' | 'info' | 'kind';
+
+export interface OfflineEvalOptions {
+  sessionId?: string;
+  preamble?: string[];
+}
 
 export interface GhciHealthStatus {
   bridgeOnline: boolean;
@@ -143,9 +150,15 @@ export async function evaluateHaskell(
     command?: GhciCommand;
     preferredMode?: GhciPreferredMode;
     health?: GhciHealthStatus;
+    sessionId?: string;
+    preamble?: string[];
   } = {},
 ): Promise<GhciEvalResult> {
   const preferred = options.preferredMode ?? 'auto';
+  const offlineOpts: OfflineEvalOptions | undefined =
+    options.sessionId !== undefined || options.preamble !== undefined
+      ? { sessionId: options.sessionId, preamble: options.preamble }
+      : undefined;
   const health = options.health ?? {
     bridgeOnline: false,
     detectedMode: 'builtin-offline',
@@ -155,7 +168,7 @@ export async function evaluateHaskell(
 
   const parsed = parseLeadingCommand(rawCode, options.command);
   if (parsed.command === 'help' || parsed.command === 'reset') {
-    return evaluateOfflineHaskell(rawCode, options.command);
+    return evaluateOfflineHaskell(rawCode, options.command, offlineOpts);
   }
 
   const targetEngine = getEffectiveEngine(health, preferred);
@@ -165,7 +178,7 @@ export async function evaluateHaskell(
     targetEngine === 'builtin-offline' ||
     (targetEngine === 'haskell-playground' && parsed.command === 'info')
   ) {
-    const res = evaluateOfflineHaskell(rawCode, options.command);
+    const res = evaluateOfflineHaskell(rawCode, options.command, offlineOpts);
     if (targetEngine === 'haskell-playground' && parsed.command === 'info') {
       res.fallbackNotice = 'Play API 不直接提供 :info，已由内置 GHC 9.x 签名库即时返回。';
     }
@@ -187,6 +200,7 @@ export async function evaluateHaskell(
         code: rawCode,
         command: options.command ?? 'eval',
         preferEngine: preferred === 'auto' ? 'auto' : targetEngine,
+        ...(options.preamble && options.preamble.length > 0 ? { preamble: options.preamble } : {}),
       }),
       signal: controller.signal,
     });
@@ -197,14 +211,14 @@ export async function evaluateHaskell(
 
     const data = (await res.json()) as GhciEvalResult & { networkError?: boolean };
     if (!data.ok && data.networkError && preferred === 'auto') {
-      const offline = evaluateOfflineHaskell(rawCode, options.command);
+      const offline = evaluateOfflineHaskell(rawCode, options.command, offlineOpts);
       offline.fallbackNotice = `${data.stderr || '远程引擎暂不可达'}，已自动切换内置离线引擎完成求值。`;
       return offline;
     }
     return data;
   } catch (err) {
     if (preferred === 'auto') {
-      const offline = evaluateOfflineHaskell(rawCode, options.command);
+      const offline = evaluateOfflineHaskell(rawCode, options.command, offlineOpts);
       offline.fallbackNotice = '本地桥接服务暂不可达，已自动回退至内置离线引擎。';
       return offline;
     }
@@ -225,6 +239,7 @@ export async function evaluateHaskell(
 // ============================================================================
 
 const MAX_EVAL_STEPS = 250000;
+const MAX_RECURSION_DEPTH = 900;
 const MAX_PRINT_LIST_ITEMS = 120;
 
 /** Authoritative GHC 9.x (base 4.18+) Prelude & Base Type Signatures */
@@ -636,69 +651,6 @@ const KEYWORDS = new Set([
 
 const OP_CHARS = new Set(Array.from('!#$%&*+./<=>?@\\^|-~:'));
 
-function stripComments(src: string): string {
-  let out = '';
-  let i = 0;
-  let inStr = false;
-  let inChar = false;
-  while (i < src.length) {
-    const ch = src[i];
-    const next = src[i + 1];
-    if (!inStr && !inChar && ch === '-' && next === '-') {
-      // Haskell line comment: -- followed by non-op char or EOL
-      const after = src[i + 2];
-      if (after === undefined || !OP_CHARS.has(after)) {
-        while (i < src.length && src[i] !== '\n') i++;
-        continue;
-      }
-    }
-    if (!inStr && !inChar && ch === '{' && next === '-') {
-      let depth = 1;
-      i += 2;
-      while (i < src.length && depth > 0) {
-        if (src[i] === '{' && src[i + 1] === '-') {
-          depth++;
-          i += 2;
-        } else if (src[i] === '-' && src[i + 1] === '}') {
-          depth--;
-          i += 2;
-        } else {
-          i++;
-        }
-      }
-      out += ' ';
-      continue;
-    }
-    if (ch === '"' && !inChar) {
-      inStr = !inStr;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === '\\' && (inStr || inChar)) {
-      out += ch + (next ?? '');
-      i += 2;
-      continue;
-    }
-    if (ch === "'" && !inStr) {
-      // Only treat as char literal if it's not a prime suffix on an identifier
-      const prev = src[i - 1];
-      if (!inChar && prev && /[a-zA-Z0-9_']/.test(prev)) {
-        out += ch;
-        i++;
-        continue;
-      }
-      inChar = !inChar;
-      out += ch;
-      i++;
-      continue;
-    }
-    out += ch;
-    i++;
-  }
-  return out;
-}
-
 function tokenize(src: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
@@ -1044,7 +996,15 @@ class Parser {
   }
 
   private parseInfix(minPrec: number): Expr {
-    let left = this.parsePrefixOrApp();
+    // Haskell 2010 §3.4: unary minus has precedence 6 (same as binary `-`), looser than `^` (8) and `*` (7)
+    let left: Expr;
+    if (minPrec <= 6 && this.isOp('-')) {
+      this.next();
+      const rhs = this.parseInfix(7);
+      left = { tag: 'neg', expr: rhs };
+    } else {
+      left = this.parseApp();
+    }
 
     while (true) {
       const t = this.peek();
@@ -1083,16 +1043,6 @@ class Parser {
     }
 
     return left;
-  }
-
-  private parsePrefixOrApp(): Expr {
-    // Unary minus
-    if (this.isOp('-')) {
-      this.next();
-      const target = this.parseApp();
-      return { tag: 'neg', expr: target };
-    }
-    return this.parseApp();
   }
 
   private parseApp(): Expr {
@@ -1739,108 +1689,6 @@ function collectPatternVars(pat: Pattern, out: string[] = []): string[] {
   return out;
 }
 
-/** Preprocess indentation-based `do` blocks into explicit `{ stmt1; stmt2 }` */
-function desugarIndentedDo(src: string): string {
-  const lines = src.split('\n');
-  const out: string[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    const doMatch = line.match(/^(.*)\bdo\s*$/);
-    if (doMatch && i + 1 < lines.length) {
-      // Find indentation of next non-empty line
-      let j = i + 1;
-      while (j < lines.length && lines[j].trim() === '') j++;
-      if (j < lines.length) {
-        const baseIndent = lines[j].match(/^(\s*)/)?.[1].length ?? 0;
-        const doStmts: string[] = [];
-        while (j < lines.length) {
-          const cur = lines[j];
-          if (cur.trim() === '') {
-            j++;
-            continue;
-          }
-          const indent = cur.match(/^(\s*)/)?.[1].length ?? 0;
-          if (indent < baseIndent) break;
-          if (indent === baseIndent) {
-            doStmts.push(cur.trim());
-          } else if (doStmts.length > 0) {
-            doStmts[doStmts.length - 1] += ' ' + cur.trim();
-          }
-          j++;
-        }
-        if (doStmts.length > 0) {
-          out.push(`${doMatch[1]}do { ${doStmts.join(' ; ')} }`);
-          i = j;
-          continue;
-        }
-      }
-    }
-    out.push(line);
-    i++;
-  }
-  return out.join('\n');
-}
-
-/** Preprocess indentation-based multi-line `let ... in ...` blocks into explicit `let { ... } in ...` */
-function desugarIndentedLet(src: string): string {
-  const lines = src.split('\n');
-  const out: string[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    const letMatch = line.match(/^(\s*)let\s+(.+)$/);
-    if (letMatch && !letMatch[2].trim().startsWith('{') && i + 1 < lines.length) {
-      // Check if this line already closes its own `let` with an unmatched `in`
-      const letCount = (line.match(/\blet\b/g) || []).length;
-      const inCount = (line.match(/\bin\b/g) || []).length;
-      if (inCount < letCount) {
-        const letIndent = letMatch[1].length;
-        const bindLines: string[] = [letMatch[2].trim()];
-        let j = i + 1;
-        let bindIndent: number | null = null;
-        let inLine: string | null = null;
-
-        while (j < lines.length) {
-          const cur = lines[j];
-          const trimmed = cur.trim();
-          if (trimmed === '') {
-            j++;
-            continue;
-          }
-          const indent = cur.match(/^(\s*)/)?.[1].length ?? 0;
-          if (/^in\b/.test(trimmed) && indent <= letIndent + 4) {
-            inLine = trimmed;
-            j++;
-            break;
-          }
-          if (indent <= letIndent) {
-            break;
-          }
-          if (bindIndent === null) bindIndent = indent;
-          if (indent === bindIndent) {
-            bindLines.push(trimmed);
-          } else if (indent > bindIndent && bindLines.length > 0) {
-            bindLines[bindLines.length - 1] += ' ' + trimmed;
-          } else {
-            bindLines.push(trimmed);
-          }
-          j++;
-        }
-
-        if (inLine !== null) {
-          out.push(`${letMatch[1]}let { ${bindLines.join(' ; ')} } ${inLine}`);
-          i = j;
-          continue;
-        }
-      }
-    }
-    out.push(line);
-    i++;
-  }
-  return out.join('\n');
-}
-
 // ---------------- Lazy Call-by-Need Runtime ----------------
 
 interface Thunk {
@@ -1870,6 +1718,7 @@ type Value =
 
 interface EvalCtx {
   steps: number;
+  depth: number;
 }
 
 type Env = Map<string, Thunk>;
@@ -1892,8 +1741,17 @@ function valThunk(value: Value): Thunk {
 function force(t: Thunk, ctx: EvalCtx): Value {
   tick(ctx);
   if (!t.forced) {
-    t.value = t.compute();
-    t.forced = true;
+    ctx.depth++;
+    if (ctx.depth > MAX_RECURSION_DEPTH) {
+      ctx.depth--;
+      throw new Error('递归深度超出上限（可能存在无限递归，请检查递归终止条件）');
+    }
+    try {
+      t.value = t.compute();
+      t.forced = true;
+    } finally {
+      ctx.depth--;
+    }
   }
   return t.value!;
 }
@@ -2037,8 +1895,28 @@ function compareValues(a: Value, b: Value, ctx: EvalCtx): -1 | 0 | 1 {
   if (a.tag === 'string' && b.tag === 'string') {
     return a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
   }
+  if (a.tag === 'string' && (b.tag === 'cons' || b.tag === 'nil')) {
+    return compareValues(asList(a, ctx), b, ctx);
+  }
+  if ((a.tag === 'cons' || a.tag === 'nil') && b.tag === 'string') {
+    return compareValues(a, asList(b, ctx), ctx);
+  }
   if (a.tag === 'bool' && b.tag === 'bool') {
     return a.value === b.value ? 0 : a.value ? 1 : -1;
+  }
+  if (a.tag === 'ordering' && b.tag === 'ordering') {
+    const rank = { LT: -1, EQ: 0, GT: 1 } as const;
+    return rank[a.value] < rank[b.value] ? -1 : rank[a.value] > rank[b.value] ? 1 : 0;
+  }
+  if (a.tag === 'maybe' && b.tag === 'maybe') {
+    if (a.value === null && b.value === null) return 0;
+    if (a.value === null) return -1;
+    if (b.value === null) return 1;
+    return compareValues(force(a.value, ctx), force(b.value, ctx), ctx);
+  }
+  if (a.tag === 'either' && b.tag === 'either') {
+    if (a.isRight !== b.isRight) return a.isRight ? 1 : -1;
+    return compareValues(force(a.value, ctx), force(b.value, ctx), ctx);
   }
   if ((a.tag === 'nil' || a.tag === 'cons') && (b.tag === 'nil' || b.tag === 'cons')) {
     if (a.tag === 'nil' && b.tag === 'nil') return 0;
@@ -2063,7 +1941,16 @@ function applyFn(fnVal: Value, arg: Thunk, ctx: EvalCtx): Value {
   if (fnVal.tag !== 'fn') {
     throw new Error(`类型错误：试图将非函数值 ${showValue(fnVal, ctx)} 当作函数调用`);
   }
-  return fnVal.apply(arg, ctx);
+  ctx.depth++;
+  if (ctx.depth > MAX_RECURSION_DEPTH) {
+    ctx.depth--;
+    throw new Error('递归深度超出上限（可能存在无限递归，请检查递归终止条件）');
+  }
+  try {
+    return fnVal.apply(arg, ctx);
+  } finally {
+    ctx.depth--;
+  }
 }
 
 function appendLists(aVal: Value, bThunk: Thunk, ctx: EvalCtx): Value {
@@ -2429,6 +2316,16 @@ function createPreludeEnv(): Env {
   regFn('log', 1, ([a], ctx) => ({ tag: 'float', value: Math.log(numVal(force(a, ctx)).n) }));
   reg('pi', { tag: 'float', value: Math.PI });
   regFn('fromIntegral', 1, ([a], ctx) => force(a, ctx));
+  regFn('ceiling', 1, ([a], ctx) => ({ tag: 'int', value: Math.ceil(numVal(force(a, ctx)).n) }));
+  regFn('floor', 1, ([a], ctx) => ({ tag: 'int', value: Math.floor(numVal(force(a, ctx)).n) }));
+  regFn('truncate', 1, ([a], ctx) => ({ tag: 'int', value: Math.trunc(numVal(force(a, ctx)).n) }));
+  regFn('round', 1, ([a], ctx) => {
+    const n = numVal(force(a, ctx)).n;
+    const f = Math.floor(n);
+    const diff = n - f;
+    const rounded = diff < 0.5 ? f : diff > 0.5 ? f + 1 : (f % 2 === 0 ? f : f + 1);
+    return { tag: 'int', value: rounded };
+  });
   regFn('even', 1, ([a], ctx) => ({ tag: 'bool', value: Math.trunc(numVal(force(a, ctx)).n) % 2 === 0 }));
   regFn('odd', 1, ([a], ctx) => ({ tag: 'bool', value: Math.trunc(numVal(force(a, ctx)).n) % 2 !== 0 }));
   regFn('succ', 1, ([a], ctx) => {
@@ -2708,6 +2605,65 @@ function createPreludeEnv(): Env {
       results[i] = valThunk(applyFn(applyFn(f, x, ctx), prev, ctx));
     }
     return arrayToList(results);
+  });
+  regFn('scanl1', 2, ([fT, xsT], ctx) => {
+    const f = force(fT, ctx);
+    const l = asList(force(xsT, ctx), ctx);
+    if (l.tag === 'nil') return { tag: 'nil' };
+    const go = (accT: Thunk, rest: Value): Value => ({
+      tag: 'cons',
+      head: accT,
+      tail: mkThunk(() => {
+        const rl = asList(rest, ctx);
+        if (rl.tag === 'nil') return { tag: 'nil' };
+        const nextAcc = mkThunk(() => applyFn(applyFn(f, accT, ctx), rl.head, ctx));
+        return go(nextAcc, force(rl.tail, ctx));
+      }),
+    });
+    return go(l.head, force(l.tail, ctx));
+  });
+  regFn('scanr1', 2, ([fT, xsT], ctx) => {
+    const f = force(fT, ctx);
+    const { items } = listToArray(force(xsT, ctx), ctx, MAX_EVAL_STEPS);
+    if (items.length === 0) return { tag: 'nil' };
+    const results: Thunk[] = new Array(items.length);
+    results[items.length - 1] = valThunk(items[items.length - 1]);
+    for (let i = items.length - 2; i >= 0; i--) {
+      results[i] = valThunk(applyFn(applyFn(f, valThunk(items[i]), ctx), results[i + 1], ctx));
+    }
+    return arrayToList(results);
+  });
+  regFn('group', 1, ([xsT], ctx) => {
+    const { items } = listToArray(force(xsT, ctx), ctx, MAX_EVAL_STEPS);
+    if (items.length === 0) return { tag: 'nil' };
+    const groups: Thunk[] = [];
+    let current: Value[] = [items[0]];
+    for (let i = 1; i < items.length; i++) {
+      if (valuesEqual(items[i], current[0], ctx)) {
+        current.push(items[i]);
+      } else {
+        groups.push(valThunk(arrayToList(current.map(valThunk))));
+        current = [items[i]];
+      }
+    }
+    groups.push(valThunk(arrayToList(current.map(valThunk))));
+    return arrayToList(groups);
+  });
+  regFn('partition', 2, ([pT, xsT], ctx) => {
+    const pred = force(pT, ctx);
+    const { items } = listToArray(force(xsT, ctx), ctx, MAX_EVAL_STEPS);
+    const yes: Thunk[] = [];
+    const no: Thunk[] = [];
+    for (const it of items) {
+      const r = applyFn(pred, valThunk(it), ctx);
+      if (r.tag !== 'bool') throw new Error('partition 谓词必须返回 Bool');
+      if (r.value) yes.push(valThunk(it));
+      else no.push(valThunk(it));
+    }
+    return {
+      tag: 'tuple',
+      items: [valThunk(arrayToList(yes)), valThunk(arrayToList(no))],
+    };
   });
   regFn('zip', 2, ([xsT, ysT], ctx) => {
     const pairFn = curried(2, '(,)', ([a, b]) => ({ tag: 'tuple', items: [a, b] }));
@@ -3070,13 +3026,39 @@ function createPreludeEnv(): Env {
     const b = force(bT, ctx);
     if (a.tag === 'maybe' && a.value === null) return { tag: 'maybe', value: null };
     if (a.tag === 'either' && !a.isRight) return a;
+    if ((a.tag === 'nil' || a.tag === 'cons' || a.tag === 'string') && (b.tag === 'nil' || b.tag === 'cons' || b.tag === 'string')) {
+      const xs = listToArray(a, ctx, MAX_EVAL_STEPS).items;
+      const ys = listToArray(b, ctx, MAX_EVAL_STEPS).items;
+      const out: Thunk[] = [];
+      for (let i = 0; i < xs.length; i++) {
+        for (const y of ys) out.push(valThunk(y));
+      }
+      return arrayToList(out);
+    }
+    if (a.tag === 'io' && b.tag === 'io') {
+      return { tag: 'io', output: [a.output, b.output].filter(Boolean).join('\n'), value: b.value };
+    }
     return b;
   });
   regFn('<*', 2, ([aT, bT], ctx) => {
     const a = force(aT, ctx);
     const b = force(bT, ctx);
+    if (a.tag === 'maybe' && a.value === null) return { tag: 'maybe', value: null };
     if (b.tag === 'maybe' && b.value === null) return { tag: 'maybe', value: null };
+    if (a.tag === 'either' && !a.isRight) return a;
     if (b.tag === 'either' && !b.isRight) return b;
+    if ((a.tag === 'nil' || a.tag === 'cons' || a.tag === 'string') && (b.tag === 'nil' || b.tag === 'cons' || b.tag === 'string')) {
+      const xs = listToArray(a, ctx, MAX_EVAL_STEPS).items;
+      const ys = listToArray(b, ctx, MAX_EVAL_STEPS).items;
+      const out: Thunk[] = [];
+      for (const x of xs) {
+        for (let j = 0; j < ys.length; j++) out.push(valThunk(x));
+      }
+      return arrayToList(out);
+    }
+    if (a.tag === 'io' && b.tag === 'io') {
+      return { tag: 'io', output: [a.output, b.output].filter(Boolean).join('\n'), value: a.value };
+    }
     return a;
   });
 
@@ -3251,6 +3233,19 @@ function createPreludeEnv(): Env {
 
 function evalExpr(expr: Expr, env: Env, ctx: EvalCtx): Value {
   tick(ctx);
+  ctx.depth++;
+  if (ctx.depth > MAX_RECURSION_DEPTH) {
+    ctx.depth--;
+    throw new Error('递归深度超出上限（可能存在无限递归，请检查递归终止条件）');
+  }
+  try {
+    return evalExprInner(expr, env, ctx);
+  } finally {
+    ctx.depth--;
+  }
+}
+
+function evalExprInner(expr: Expr, env: Env, ctx: EvalCtx): Value {
   switch (expr.tag) {
     case 'int':
       return { tag: 'int', value: expr.value };
@@ -4224,6 +4219,172 @@ class TypeInferencer {
       const c = v();
       return tArrow(tArrow(a, c), tArrow(tArrow(b, c), tArrow(tEither(a, b), c)));
     });
+    set('isJust', (v) => tArrow(tMaybe(v()), BOOL));
+    set('isNothing', (v) => tArrow(tMaybe(v()), BOOL));
+    set('isLeft', (v) => tArrow(tEither(v(), v()), BOOL));
+    set('isRight', (v) => tArrow(tEither(v(), v()), BOOL));
+
+    // Additional Prelude & Data.List / Data.Char / Control.Applicative schemes
+    set('curry', (v) => {
+      const a = v();
+      const b = v();
+      const c = v();
+      return tArrow(tArrow(tTuple([a, b]), c), tArrow(a, tArrow(b, c)));
+    });
+    set('uncurry', (v) => {
+      const a = v();
+      const b = v();
+      const c = v();
+      return tArrow(tArrow(a, tArrow(b, c)), tArrow(tTuple([a, b]), c));
+    });
+    set('error', (v) => tArrow(STR, v()));
+    set('undefined', (v) => v());
+    set('fromIntegral', (v, c) => {
+      const a = v();
+      const b = v();
+      c('Integral', a);
+      c('Num', b);
+      return tArrow(a, b);
+    });
+    set('recip', (v, c) => {
+      const a = v();
+      c('Fractional', a);
+      return tArrow(a, a);
+    });
+    for (const op of ['ceiling', 'floor', 'round', 'truncate']) {
+      set(op, (v, c) => {
+        const a = v();
+        const b = v();
+        c('RealFrac', a);
+        c('Integral', b);
+        return tArrow(a, b);
+      });
+    }
+    set('group', (v, c) => {
+      const a = v();
+      c('Eq', a);
+      return tArrow(tList(a), tList(tList(a)));
+    });
+    set('partition', (v) => {
+      const a = v();
+      return tArrow(tArrow(a, BOOL), tArrow(tList(a), tTuple([tList(a), tList(a)])));
+    });
+    set('sort', (v, c) => {
+      const a = v();
+      c('Ord', a);
+      return tArrow(tList(a), tList(a));
+    });
+    set('nub', (v, c) => {
+      const a = v();
+      c('Eq', a);
+      return tArrow(tList(a), tList(a));
+    });
+    set('toUpper', () => tArrow(CHAR, CHAR));
+    set('toLower', () => tArrow(CHAR, CHAR));
+    set('ord', () => tArrow(CHAR, INT));
+    set('chr', () => tArrow(INT, CHAR));
+    set('lines', () => tArrow(STR, tList(STR)));
+    set('unlines', () => tArrow(tList(STR), STR));
+    set('zip3', (v) => {
+      const a = v();
+      const b = v();
+      const c = v();
+      return tArrow(tList(a), tArrow(tList(b), tArrow(tList(c), tList(tTuple([a, b, c])))));
+    });
+    set('unzip', (v) => {
+      const a = v();
+      const b = v();
+      return tArrow(tList(tTuple([a, b])), tTuple([tList(a), tList(b)]));
+    });
+    set('splitAt', (v) => {
+      const a = v();
+      return tArrow(INT, tArrow(tList(a), tTuple([tList(a), tList(a)])));
+    });
+    for (const op of ['span', 'break']) {
+      set(op, (v) => {
+        const a = v();
+        return tArrow(tArrow(a, BOOL), tArrow(tList(a), tTuple([tList(a), tList(a)])));
+      });
+    }
+    for (const op of ['and', 'or']) {
+      set(op, (v, c) => {
+        const t = v();
+        c('Foldable', t);
+        return tArrow(tApp(t, BOOL), BOOL);
+      });
+    }
+    for (const op of ['any', 'all']) {
+      set(op, (v, c) => {
+        const t = v();
+        const a = v();
+        c('Foldable', t);
+        return tArrow(tArrow(a, BOOL), tArrow(tApp(t, a), BOOL));
+      });
+    }
+    set('intersperse', (v) => {
+      const a = v();
+      return tArrow(a, tArrow(tList(a), tList(a)));
+    });
+    set('intercalate', (v) => {
+      const a = v();
+      return tArrow(tList(a), tArrow(tList(tList(a)), tList(a)));
+    });
+    for (const op of ['scanl1', 'scanr1']) {
+      set(op, (v) => {
+        const a = v();
+        return tArrow(tArrow(a, tArrow(a, a)), tArrow(tList(a), tList(a)));
+      });
+    }
+    set('<$', (v, c) => {
+      const f = v();
+      const a = v();
+      const b = v();
+      c('Functor', f);
+      return tArrow(a, tArrow(tApp(f, b), tApp(f, a)));
+    });
+    set('*>', (v, c) => {
+      const f = v();
+      const a = v();
+      const b = v();
+      c('Applicative', f);
+      return tArrow(tApp(f, a), tArrow(tApp(f, b), tApp(f, b)));
+    });
+    set('<*', (v, c) => {
+      const f = v();
+      const a = v();
+      const b = v();
+      c('Applicative', f);
+      return tArrow(tApp(f, a), tArrow(tApp(f, b), tApp(f, a)));
+    });
+    set('guard', (v, c) => {
+      const f = v();
+      c('Alternative', f);
+      return tArrow(BOOL, tApp(f, UNIT));
+    });
+  }
+
+  /** Register a user-defined ADT data constructor into the HM environment */
+  registerDataCon(name: string, arity: number): void {
+    this.env.set(
+      name,
+      this.mkScheme((v) => {
+        const ret = tCon(name);
+        const argTypes: HMType[] = [];
+        for (let i = 0; i < arity; i++) argTypes.push(v());
+        let acc: HMType = ret;
+        for (let i = argTypes.length - 1; i >= 0; i--) {
+          acc = tArrow(argTypes[i], acc);
+        }
+        return acc;
+      }),
+    );
+  }
+
+  /** Load preamble/session let-bindings into the HM environment (shadowing prior names) */
+  loadBindings(bindings: Binding[]): void {
+    const { localEnv, totalS } = this.inferBindings(bindings, this.env);
+    this.env = applyEnvSubst(totalS, localEnv);
+    this.constraints = applySubstConstraints(totalS, this.constraints);
   }
 
   private instantiate(scheme: Scheme): HMType {
@@ -4467,6 +4628,8 @@ class TypeInferencer {
     let totalS: Subst = new Map();
     for (const b of bindings) {
       if (b.kind === 'fun') {
+        const prevEnvForFtv = new Map(localEnv);
+        prevEnvForFtv.delete(b.name);
         const placeholder = this.fresh();
         localEnv.set(b.name, { vars: [], constraints: [], type: placeholder });
         let fnType = placeholder;
@@ -4497,7 +4660,31 @@ class TypeInferencer {
           totalS = composeSubst(sClause, totalS);
           fnType = applySubst(totalS, fnType);
         }
-        localEnv.set(b.name, { vars: Array.from(ftvType(fnType)), constraints: [], type: fnType });
+        // Sound Damas-Milner generalization: only quantify vars not free in outer env,
+        // and carry matching typeclass constraints onto the generalized scheme.
+        const outerFtv = ftvEnv(applyEnvSubst(totalS, prevEnvForFtv));
+        const genVars = Array.from(ftvType(fnType)).filter((v) => !outerFtv.has(v));
+        const genVarSet = new Set(genVars);
+        const substConstraints = applySubstConstraints(totalS, this.constraints);
+        const schemeConstraints: Constraint[] = [];
+        const remainingConstraints: Constraint[] = [];
+        for (const c of substConstraints) {
+          const cFtv = ftvType(c.type);
+          let mentionsGen = false;
+          for (const id of cFtv) {
+            if (genVarSet.has(id)) {
+              mentionsGen = true;
+              break;
+            }
+          }
+          if (mentionsGen) {
+            schemeConstraints.push(c);
+          } else {
+            remainingConstraints.push(c);
+          }
+        }
+        this.constraints = remainingConstraints;
+        localEnv.set(b.name, { vars: genVars, constraints: schemeConstraints, type: fnType });
       } else {
         const rhsEnv = new Map(applyEnvSubst(totalS, localEnv));
         if (b.whereBindings && b.whereBindings.length > 0) {
@@ -4568,6 +4755,27 @@ class TypeInferencer {
   }
 }
 
+function ftvScheme(sc: Scheme, out = new Set<number>()): Set<number> {
+  const bound = new Set(sc.vars);
+  for (const id of ftvType(sc.type)) {
+    if (!bound.has(id)) out.add(id);
+  }
+  for (const c of sc.constraints) {
+    for (const id of ftvType(c.type)) {
+      if (!bound.has(id)) out.add(id);
+    }
+  }
+  return out;
+}
+
+function ftvEnv(env: Map<string, Scheme>): Set<number> {
+  const out = new Set<number>();
+  for (const sc of env.values()) {
+    ftvScheme(sc, out);
+  }
+  return out;
+}
+
 function applyEnvSubst(s: Subst, env: Map<string, Scheme>): Map<string, Scheme> {
   if (s.size === 0) return env;
   const out = new Map<string, Scheme>();
@@ -4575,7 +4783,20 @@ function applyEnvSubst(s: Subst, env: Map<string, Scheme>): Map<string, Scheme> 
     if (sc.vars.length === 0) {
       out.set(k, { vars: [], constraints: applySubstConstraints(s, sc.constraints), type: applySubst(s, sc.type) });
     } else {
-      out.set(k, sc);
+      const bound = new Set(sc.vars);
+      const filteredS: Subst = new Map();
+      for (const [id, t] of s) {
+        if (!bound.has(id)) filteredS.set(id, t);
+      }
+      if (filteredS.size === 0) {
+        out.set(k, sc);
+      } else {
+        out.set(k, {
+          vars: sc.vars,
+          constraints: applySubstConstraints(filteredS, sc.constraints),
+          type: applySubst(filteredS, sc.type),
+        });
+      }
     }
   }
   return out;
@@ -4615,9 +4836,13 @@ function checkConcreteConstraint(cls: string, t: HMType): 'satisfied' | 'keep' |
     case 'Num':
       if (headName === 'Int' || headName === 'Double') return 'satisfied';
       return 'error';
+    case 'RealFrac':
     case 'Fractional':
     case 'Floating':
       if (headName === 'Double') return 'satisfied';
+      return 'error';
+    case 'Alternative':
+      if (headName === '[]' || headName === 'Maybe') return 'satisfied';
       return 'error';
     case 'Integral':
       if (headName === 'Int') return 'satisfied';
@@ -4694,10 +4919,30 @@ function formatHMType(t: HMType, varNames: Map<number, string>, inArrowLeft = fa
 
 // ---------------- Session Management & Offline Entrypoint ----------------
 
-let sessionEnv: Env = createPreludeEnv();
+const sessionEnvs = new Map<string, Env>();
+const sessionPreambles = new Map<string, string[]>();
 
-export function resetOfflineSession(): void {
-  sessionEnv = createPreludeEnv();
+function getSessionEnv(sessionId = 'default'): Env {
+  let env = sessionEnvs.get(sessionId);
+  if (!env) {
+    env = createPreludeEnv();
+    sessionEnvs.set(sessionId, env);
+  }
+  return env;
+}
+
+function getSessionPreamble(sessionId = 'default'): string[] {
+  let list = sessionPreambles.get(sessionId);
+  if (!list) {
+    list = [];
+    sessionPreambles.set(sessionId, list);
+  }
+  return list;
+}
+
+export function resetOfflineSession(sessionId = 'default'): void {
+  sessionEnvs.set(sessionId, createPreludeEnv());
+  sessionPreambles.set(sessionId, []);
 }
 
 interface DataConSpec {
@@ -4758,10 +5003,12 @@ function parseDataConstructors(line: string): DataConSpec[] {
 
 function hasTopLevelEquals(line: string): boolean {
   const t = line.trim();
+  if (/^(?:if|case|do|data|type|newtype|import|module)\b/.test(t) || t.startsWith('\\')) return false;
   if (/^let\b/.test(t) && /\bin\b/.test(t)) return false;
   let paren = 0;
   let brack = 0;
   let brace = 0;
+  let letDepth = 0;
   let inStr = false;
   let inChar = false;
   for (let i = 0; i < t.length; i++) {
@@ -4787,11 +5034,23 @@ function hasTopLevelEquals(line: string): boolean {
     else if (ch === ']') brack--;
     else if (ch === '{') brace++;
     else if (ch === '}') brace--;
-    else if (paren === 0 && brack === 0 && brace === 0 && ch === '=') {
-      const prev = t[i - 1] || '';
-      const next = t[i + 1] || '';
-      if (!/[=!<>]/.test(prev) && !/[=><]/.test(next)) {
-        return true;
+    else if (paren === 0 && brack === 0 && brace === 0) {
+      if (t.startsWith('let', i) && (i === 0 || !/[a-zA-Z0-9_']/.test(t[i - 1])) && !/[a-zA-Z0-9_']/.test(t[i + 3] || '')) {
+        letDepth++;
+        i += 2;
+        continue;
+      }
+      if (t.startsWith('in', i) && (i === 0 || !/[a-zA-Z0-9_']/.test(t[i - 1])) && !/[a-zA-Z0-9_']/.test(t[i + 2] || '')) {
+        letDepth = Math.max(0, letDepth - 1);
+        i += 1;
+        continue;
+      }
+      if (letDepth === 0 && ch === '=') {
+        const prev = t[i - 1] || '';
+        const next = t[i + 1] || '';
+        if (!/[=!<>]/.test(prev) && !/[=><]/.test(next)) {
+          return true;
+        }
       }
     }
   }
@@ -4805,7 +5064,7 @@ function preprocessMultiLineSource(raw: string): {
   boundName?: string;
   dataCons: DataConSpec[];
 } {
-  const cleaned = desugarIndentedLet(desugarIndentedDo(stripComments(raw)));
+  const cleaned = desugarHaskellLayout(raw);
   const dataCons: DataConSpec[] = [];
   const rawLines: string[] = [];
 
@@ -4841,10 +5100,14 @@ function preprocessMultiLineSource(raw: string): {
     if (mainMatch) {
       return { exprSource: mainMatch[1].trim(), isSessionLet: false, dataCons };
     }
-    // Handle REPL persistent `let x = ...` without `in`
-    const bareLet = single.match(/^let\s+([a-z_][a-zA-Z0-9_']*)\b([\s\S]*)$/);
+    // Handle REPL persistent `let x = ...` or `let { ... }` without `in`
+    const bareLet = single.match(/^let\s+(?:\{|([a-z_][a-zA-Z0-9_']*)\b)([\s\S]*)$/);
     if (bareLet && !/\bin\b/.test(single)) {
       return { exprSource: single, isSessionLet: true, boundName: bareLet[1], dataCons };
+    }
+    // Handle single-line bare top-level binding like `double x = x * 2`
+    if (hasTopLevelEquals(single)) {
+      return { exprSource: `let { ${single} }`, isSessionLet: true, dataCons };
     }
     return { exprSource: single, isSessionLet: false, dataCons };
   }
@@ -4886,12 +5149,84 @@ function preprocessMultiLineSource(raw: string): {
   return { exprSource: lines.join(' '), isSessionLet: false, dataCons };
 }
 
+function registerDataConsInEnv(dataCons: DataConSpec[], targetEnv: Env): void {
+  for (const spec of dataCons) {
+    if (spec.arity === 0) {
+      targetEnv.set(spec.name, valThunk({ tag: 'adt', name: spec.name, args: [] }));
+    } else {
+      targetEnv.set(
+        spec.name,
+        valThunk(
+          curried(spec.arity, spec.name, (args) => ({
+            tag: 'adt',
+            name: spec.name,
+            args,
+          })),
+        ),
+      );
+    }
+  }
+}
+
+/** Collect locally bound names & load preamble blocks into an HM TypeInferencer */
+function buildInferencerWithPreamble(preambleBlocks: string[]): {
+  inferencer: TypeInferencer;
+  localNames: Set<string>;
+} {
+  const inferencer = new TypeInferencer();
+  const localNames = new Set<string>();
+  for (const block of preambleBlocks) {
+    if (!block.trim()) continue;
+    try {
+      const { exprSource, dataCons } = preprocessMultiLineSource(block);
+      for (const spec of dataCons) {
+        inferencer.registerDataCon(spec.name, spec.arity);
+        localNames.add(spec.name);
+      }
+      if (!exprSource) continue;
+      const ast = new Parser(tokenize(exprSource)).parseFullExpr();
+      if (ast.tag === 'let') {
+        inferencer.loadBindings(ast.bindings);
+        for (const b of ast.bindings) {
+          if (b.kind === 'fun') localNames.add(b.name);
+          else for (const v of collectPatternVars(b.pat)) localNames.add(v);
+        }
+      }
+    } catch {
+      // Skip malformed/untypeable preamble entry without blocking subsequent bindings
+    }
+  }
+  return { inferencer, localNames };
+}
+
+/** Load preamble blocks into a runtime Env */
+function loadPreambleIntoEnv(preambleBlocks: string[], targetEnv: Env): void {
+  for (const block of preambleBlocks) {
+    if (!block.trim()) continue;
+    const { exprSource, dataCons } = preprocessMultiLineSource(block);
+    if (dataCons.length > 0) registerDataConsInEnv(dataCons, targetEnv);
+    if (!exprSource) continue;
+    const ast = new Parser(tokenize(exprSource)).parseFullExpr();
+    if (ast.tag === 'let') {
+      bindLetBindings(ast.bindings, targetEnv, { steps: 0, depth: 0 }, targetEnv);
+    }
+  }
+}
+
 /** Run the built-in zero-dependency offline Haskell engine */
 export function evaluateOfflineHaskell(
   rawCode: string,
   explicitCommand?: GhciCommand,
+  options?: OfflineEvalOptions,
 ): GhciEvalResult {
   const start = performance.now();
+  const sessionId = options?.sessionId ?? 'default';
+  const isEphemeral = sessionId === 'ephemeral';
+  const extraPreamble = options?.preamble?.filter((s) => s.trim().length > 0) ?? [];
+  const activePreambleBlocks: string[] = [
+    ...(isEphemeral ? [] : getSessionPreamble(sessionId)),
+    ...(extraPreamble.length > 0 ? [extraPreamble.join('\n')] : []),
+  ];
   const parsed = parseLeadingCommand(rawCode, explicitCommand);
 
   if (parsed.command === 'help') {
@@ -4913,7 +5248,9 @@ export function evaluateOfflineHaskell(
   }
 
   if (parsed.command === 'reset') {
-    resetOfflineSession();
+    if (!isEphemeral) {
+      resetOfflineSession(sessionId);
+    }
     return {
       ok: true,
       stdout: '已重置离线 GHCi 会话环境。',
@@ -4969,6 +5306,26 @@ export function evaluateOfflineHaskell(
         elapsedMs: Math.round(performance.now() - start),
       };
     }
+    if (activePreambleBlocks.length > 0) {
+      const { inferencer, localNames } = buildInferencerWithPreamble(activePreambleBlocks);
+      if (localNames.has(key)) {
+        try {
+          const ast = new Parser(tokenize(parsed.code.trim())).parseFullExpr();
+          const inferred = inferencer.inferFormatted(ast);
+          const displayName = /^[a-zA-Z_]/.test(key) ? key : `(${key})`;
+          return {
+            ok: true,
+            stdout: `${displayName} :: ${inferred}\n  \t-- Defined in current interactive session`,
+            stderr: '',
+            inferredType: `${displayName} :: ${inferred}`,
+            engine: 'builtin-offline',
+            elapsedMs: Math.round(performance.now() - start),
+          };
+        } catch {
+          // fall through to authoritative table
+        }
+      }
+    }
     const sig = AUTHORITATIVE_TYPES[key];
     if (sig) {
       const displayName = /^[a-zA-Z_]/.test(key) ? key : `(${key})`;
@@ -4994,8 +5351,14 @@ export function evaluateOfflineHaskell(
   if (parsed.command === 'type') {
     const exprText = parsed.code.trim();
     const normalizedSym = exprText.replace(/^\((.*)\)$/, '$1').trim();
-    // Exact authoritative lookup for bare Prelude/Base symbols & operators
-    if (AUTHORITATIVE_TYPES[normalizedSym] && (exprText === normalizedSym || exprText === `(${normalizedSym})`)) {
+    const { inferencer, localNames } = buildInferencerWithPreamble(activePreambleBlocks);
+
+    // Exact authoritative lookup for non-shadowed Prelude/Base symbols & operators
+    if (
+      !localNames.has(normalizedSym) &&
+      AUTHORITATIVE_TYPES[normalizedSym] &&
+      (exprText === normalizedSym || exprText === `(${normalizedSym})`)
+    ) {
       const sig = `${exprText} :: ${AUTHORITATIVE_TYPES[normalizedSym]}`;
       return {
         ok: true,
@@ -5040,10 +5403,10 @@ export function evaluateOfflineHaskell(
       }
     }
     try {
-      const { exprSource } = preprocessMultiLineSource(exprText);
+      const { exprSource, dataCons } = preprocessMultiLineSource(exprText);
+      for (const spec of dataCons) inferencer.registerDataCon(spec.name, spec.arity);
       const tokens = tokenize(exprSource);
       const ast = new Parser(tokens).parseFullExpr();
-      const inferencer = new TypeInferencer();
       const inferred = inferencer.inferFormatted(ast);
       const formatted = `${exprText} :: ${inferred}`;
       return {
@@ -5068,29 +5431,14 @@ export function evaluateOfflineHaskell(
   // Default: eval expression
   try {
     const { exprSource, isSessionLet, dataCons } = preprocessMultiLineSource(parsed.code);
-
-    const registerDataCons = (targetEnv: Env) => {
-      for (const spec of dataCons) {
-        if (spec.arity === 0) {
-          targetEnv.set(spec.name, valThunk({ tag: 'adt', name: spec.name, args: [] }));
-        } else {
-          targetEnv.set(
-            spec.name,
-            valThunk(
-              curried(spec.arity, spec.name, (args) => ({
-                tag: 'adt',
-                name: spec.name,
-                args,
-              })),
-            ),
-          );
-        }
-      }
-    };
+    const baseEnv: Env = isEphemeral ? createPreludeEnv() : getSessionEnv(sessionId);
 
     if (!exprSource) {
       if (dataCons.length > 0) {
-        registerDataCons(sessionEnv);
+        if (!isEphemeral) {
+          registerDataConsInEnv(dataCons, baseEnv);
+          getSessionPreamble(sessionId).push(parsed.code);
+        }
         return {
           ok: true,
           stdout: `已在当前会话注册数据构造子：${dataCons.map((c) => c.name).join(', ')}`,
@@ -5110,17 +5458,31 @@ export function evaluateOfflineHaskell(
 
     const tokens = tokenize(exprSource);
     const ast = new Parser(tokens).parseFullExpr();
-    const ctx: EvalCtx = { steps: 0 };
+    const ctx: EvalCtx = { steps: 0, depth: 0 };
 
-    // Persist session-level `let x = ...` definitions
+    // Persist session-level `let x = ...` definitions (skip persistence in ephemeral mode)
     if (isSessionLet && ast.tag === 'let') {
-      registerDataCons(sessionEnv);
+      const targetEnv: Env = isEphemeral
+        ? baseEnv
+        : extraPreamble.length > 0
+          ? new Map(baseEnv)
+          : baseEnv;
+      if (extraPreamble.length > 0) {
+        loadPreambleIntoEnv([extraPreamble.join('\n')], targetEnv);
+      }
+      registerDataConsInEnv(dataCons, targetEnv);
       const names: string[] = [];
       for (const b of ast.bindings) {
         if (b.kind === 'fun') names.push(b.name);
         else names.push(...collectPatternVars(b.pat));
       }
-      bindLetBindings(ast.bindings, sessionEnv, { steps: 0 }, sessionEnv);
+      bindLetBindings(ast.bindings, targetEnv, { steps: 0, depth: 0 }, targetEnv);
+      if (!isEphemeral) {
+        if (targetEnv !== baseEnv) {
+          for (const [k, v] of targetEnv) baseEnv.set(k, v);
+        }
+        getSessionPreamble(sessionId).push(parsed.code);
+      }
       return {
         ok: true,
         stdout: `已在当前会话绑定：${names.join(', ')}`,
@@ -5130,9 +5492,15 @@ export function evaluateOfflineHaskell(
       };
     }
 
-    const evalEnv: Env = dataCons.length > 0 ? new Map(sessionEnv) : sessionEnv;
+    const evalEnv: Env =
+      isEphemeral || dataCons.length > 0 || extraPreamble.length > 0
+        ? new Map(baseEnv)
+        : baseEnv;
+    if (extraPreamble.length > 0) {
+      loadPreambleIntoEnv([extraPreamble.join('\n')], evalEnv);
+    }
     if (dataCons.length > 0) {
-      registerDataCons(evalEnv);
+      registerDataConsInEnv(dataCons, evalEnv);
     }
 
     const value = evalExpr(ast, evalEnv, ctx);
@@ -5141,7 +5509,8 @@ export function evaluateOfflineHaskell(
     // Best-effort lightweight type badge alongside eval output
     let inferredType: string | undefined;
     try {
-      const inferencer = new TypeInferencer();
+      const { inferencer } = buildInferencerWithPreamble(activePreambleBlocks);
+      for (const spec of dataCons) inferencer.registerDataCon(spec.name, spec.arity);
       inferredType = inferencer.inferFormatted(ast);
     } catch {
       // Optional enrichment; don't block eval output

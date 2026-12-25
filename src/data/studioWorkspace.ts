@@ -43,7 +43,7 @@ filter even [1, 2, 3, 4, 5, 6]`,
   makeBuiltInFile(
     'builtin-fold',
     '03_FoldCompare.hs',
-    '对比 foldr 右结合与 foldl / foldl\' 左结合累加归约',
+    "对比 foldr 右结合与 foldl / foldl' 左结合累加归约",
     `-- 折叠归约：观察右结合 foldr 与左结合 foldl / foldl' 的差异
 -- 也可以把下面这一行替换为：
 --   foldl (+) 0 [1, 2, 3, 4]
@@ -113,6 +113,35 @@ sum . map (*2) . filter even $ [1..8]`,
 -- 点击顶部任意阶段即可直接跳转并播放对应步进动画
 zipWith (*) (map (+1) [1, 2, 3]) (filter odd [1..6])`,
   ),
+  makeBuiltInFile(
+    'builtin-partition-group-nub',
+    '11_PartitionGroupNub.hs',
+    '三阶段展平-排序-相邻分组管道（含 partition / nub 示例）',
+    `-- 多阶段列表结构组合：concatMap 展平 → sort 排序 → group 相邻聚簇
+-- 也可替换为：
+--   partition even $ map (+1) $ takeWhile (<6) [1..10]
+--   nub . concatMap (\\x -> [x, x * 2]) . filter (>1) $ [1..4]
+group $ sort $ concatMap (\\x -> [x, x \`mod\` 3]) [1..5]`,
+  ),
+  makeBuiltInFile(
+    'builtin-scan-takewhile',
+    '12_ScanAndTakeWhile.hs',
+    '三阶段边界切片-映射-前缀扫描：takeWhile → map → scanl',
+    `-- 嵌套三阶段管道：先按谓词 takeWhile (<6) 截断前缀，再 map (*2)，最后 scanl (+) 0 生成前缀和
+-- 也可替换为惰性无限流组合：
+--   take 5 . map (*3) . filter odd . iterate (+1) $ 1
+scanl (+) 0 (map (*2) (takeWhile (<6) [1..10]))`,
+  ),
+  makeBuiltInFile(
+    'builtin-monad-context',
+    '13_MaybeEitherListMonad.hs',
+    'Functor / Monad 组合：Maybe / Either 与列表 Monad (>>=)',
+    `-- 容器与单子多阶段链：Just 4 先经 >>= 变换，再由 fmap (*10) 提升运算
+-- 也可替换为列表 Monad 分支展平或 Either 短路链：
+--   [1, 2, 3] >>= (\\x -> [x, x * 10])
+--   fmap (*3) (Right 12 >>= (\\x -> if even x then Right (div x 2) else Left "奇数"))
+fmap (*10) (Just 4 >>= (\\x -> Just (x + 2)))`,
+  ),
 ];
 
 export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
@@ -134,6 +163,33 @@ export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
     description: '按谓词 even 保留通过项并剔除奇数。',
     badge: 'filter',
     code: 'filter even [1, 2, 3, 4, 5, 6]',
+  },
+  {
+    id: 'snip-partition-even',
+    title: 'partition 双轨分流',
+    category: 'higher-order',
+    categoryLabel: '列表高阶函数',
+    description: '按谓词 even 同时将列表拆分为满足 True 与不满足 False 两路。',
+    badge: 'partition',
+    code: 'partition even [1..8]',
+  },
+  {
+    id: 'snip-group-sorted',
+    title: 'group 相邻相等分组',
+    category: 'higher-order',
+    categoryLabel: '列表高阶函数',
+    description: '先 sort 排序再由 group 将连续相同元素聚簇为子列表。',
+    badge: 'group',
+    code: 'group $ sort [3, 1, 2, 1, 3, 2, 2]',
+  },
+  {
+    id: 'snip-span-break',
+    title: 'span / break 边界拆分',
+    category: 'higher-order',
+    categoryLabel: '列表高阶函数',
+    description: '从左向右检测 (<4) 并在首个边界处拆分为 (前缀 fst, 剩余 snd)。',
+    badge: 'span',
+    code: 'span (<4) [1, 2, 3, 5, 2, 1]',
   },
   {
     id: 'snip-zipwith-add',
@@ -158,7 +214,7 @@ export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
     title: 'nub 列表保序去重',
     category: 'higher-order',
     categoryLabel: '列表高阶函数',
-    description: '剔除重复元素并保留每个值首次出现的顺序。',
+    description: '逐步核对已见集合 seen，保留首次出现并剔除重复项。',
     badge: 'nub',
     code: 'nub [1, 2, 1, 3, 2, 4]',
   },
@@ -209,6 +265,15 @@ export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
     badge: 'scanl',
     code: 'scanl (+) 0 [1, 2, 3, 4]',
   },
+  {
+    id: 'snip-any-shortcircuit',
+    title: 'any 短路谓词检测管道',
+    category: 'folds',
+    categoryLabel: '折叠 Fold',
+    description: 'takeWhile → map → any (>10) 观察命中即短路的惰性判定。',
+    badge: 'any',
+    code: 'any (>10) (map (*2) (takeWhile (<7) [1..10]))',
+  },
 
   // 3. 函数组合与管道
   {
@@ -239,6 +304,33 @@ export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
     code: 'sum . map (*2) . filter even $ [1..8]',
   },
   {
+    id: 'snip-nub-concatmap-compose',
+    title: '筛选-展平-去重组合链',
+    category: 'composition',
+    categoryLabel: '函数组合与管道',
+    description: 'filter (>1) → concatMap → nub 三阶段组合与去重。',
+    badge: 'nub . concatMap',
+    code: 'nub . concatMap (\\x -> [x, x * 2]) . filter (>1) $ [1..4]',
+  },
+  {
+    id: 'snip-dollar-partition-chain',
+    title: '($) 三阶段切片-映射-分流',
+    category: 'composition',
+    categoryLabel: '函数组合与管道',
+    description: '右结合 ($) 串联 takeWhile (<6)、map (+1) 与 partition even。',
+    badge: '$ Stack',
+    code: 'partition even $ map (+1) $ takeWhile (<6) [1..10]',
+  },
+  {
+    id: 'snip-nested-scanl-chain',
+    title: '嵌套调用：过滤-翻倍-扫描',
+    category: 'composition',
+    categoryLabel: '函数组合与管道',
+    description: 'f (g (h x)) 嵌套拆解 filter even → map (*2) → scanl (+) 0。',
+    badge: 'Nested',
+    code: 'scanl (+) 0 (map (*2) (filter even [1..8]))',
+  },
+  {
     id: 'snip-zipwith-dual-branch',
     title: '双分支转换后逐位相乘',
     category: 'composition',
@@ -255,15 +347,6 @@ export const STUDIO_SNIPPETS: CodeSnippetTemplate[] = [
     description: '依次执行 map (*3)、reverse 与 take 4 的多阶段数据流。',
     badge: 'take . rev',
     code: 'take 4 . reverse . map (*3) $ [1..6]',
-  },
-  {
-    id: 'snip-dollar-pipe',
-    title: '使用 ($) 消除括号嵌套',
-    category: 'composition',
-    categoryLabel: '函数组合与管道',
-    description: '通过右结合应用运算符 ($) 串联列表处理流。',
-    badge: '($)',
-    code: 'sum . map (*2) . filter (>2) $ [1..6]',
   },
 
   // 4. 列表推导
@@ -329,13 +412,22 @@ safeDiv x y = Just (div x y)
 Just 48 >>= (\\x -> safeDiv x 4) >>= (\\y -> safeDiv y 3)`,
   },
   {
-    id: 'snip-either-branch',
-    title: 'Either 携带错误原因分支',
+    id: 'snip-either-bind',
+    title: 'Either 校验链与 fmap',
     category: 'maybe-either',
     categoryLabel: 'Maybe / Either',
-    description: '用 fmap 仅变换 Right 成功值，保留 Left 错误信息。',
-    badge: 'Either',
-    code: '(fmap (*3) (Right 14), fmap (*3) (Left "除数不能为零"))',
+    description: 'Right 经 (>>=) 校验后继续变换，若遇 Left 则自动短路传播。',
+    badge: 'Either >>= ',
+    code: 'fmap (*3) (Right 12 >>= (\\x -> if even x then Right (div x 2) else Left "奇数"))',
+  },
+  {
+    id: 'snip-list-monad-bind',
+    title: 'List Monad 分支展平 (>>=)',
+    category: 'maybe-either',
+    categoryLabel: 'Maybe / Either',
+    description: '列表作为非确定性计算单子，对每项生成多分支并自动展平。',
+    badge: 'List >>=',
+    code: '[1, 2, 3] >>= (\\x -> [x, x * 10])',
   },
 
   // 7. 惰性求值
@@ -347,6 +439,24 @@ Just 48 >>= (\\x -> safeDiv x 4) >>= (\\y -> safeDiv y 3)`,
     description: '仅按需强制前 5 个自然数，其余尾部保持 Thunk 休眠。',
     badge: 'Lazy',
     code: 'take 5 [1..]',
+  },
+  {
+    id: 'snip-iterate-pipeline',
+    title: 'iterate 无限流多阶段管道',
+    category: 'laziness',
+    categoryLabel: '惰性求值',
+    description: 'iterate (+1) 1 → filter odd → map (*3) 按需拉取前 5 项。',
+    badge: 'iterate',
+    code: 'take 5 . map (*3) . filter odd . iterate (+1) $ 1',
+  },
+  {
+    id: 'snip-replicate-gen',
+    title: 'replicate 重复构造列表',
+    category: 'laziness',
+    categoryLabel: '惰性求值',
+    description: '按指定次数构造包含相同元素的不可变列表。',
+    badge: 'replicate',
+    code: 'replicate 5 42',
   },
   {
     id: 'snip-take-step-inf',
@@ -377,6 +487,8 @@ export const PRELUDE_COMPLETIONS: CompletionItem[] = [
   // Higher-order & List Prelude Functions
   { label: 'map', kind: 'function', detail: '(a -> b) -> [a] -> [b]', doc: '将函数逐元素应用于列表并保持结构不变' },
   { label: 'filter', kind: 'function', detail: '(a -> Bool) -> [a] -> [a]', doc: '保留所有使谓词返回 True 的列表元素' },
+  { label: 'partition', kind: 'function', detail: '(a -> Bool) -> [a] -> ([a], [a])', doc: '按谓词将列表拆分为满足与不满足两个子列表组成的二元组' },
+  { label: 'group', kind: 'function', detail: 'Eq a => [a] -> [[a]]', doc: '将列表中相邻相等的元素聚簇为子列表序列' },
   { label: 'foldr', kind: 'function', detail: 'Foldable t => (a -> b -> b) -> b -> t a -> b', doc: '右结合折叠，支持惰性流式构造与短路求值' },
   { label: 'foldl', kind: 'function', detail: 'Foldable t => (b -> a -> b) -> b -> t a -> b', doc: '惰性左折叠，大列表易产生 Thunk 堆积' },
   { label: "foldl'", kind: 'function', detail: 'Foldable t => (b -> a -> b) -> b -> t a -> b', doc: '严格左折叠，每步强制 WHNF 保持 O(1) 堆空间' },

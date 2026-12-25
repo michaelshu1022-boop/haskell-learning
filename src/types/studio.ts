@@ -57,10 +57,18 @@ export type VizKind =
   | 'zip'
   | 'take-lazy'
   | 'slice'
+  | 'partition'
+  | 'group'
   | 'reorder'
   | 'container'
   | 'recursion'
   | 'generic';
+
+export interface VizTruncationInfo {
+  shown: number;
+  total: number;
+  omitted: number;
+}
 
 export interface VizListItem {
   id: string;
@@ -99,6 +107,7 @@ export interface CompositeStage {
   inputExpr: string;
   inputSummary: string;
   outputSummary: string;
+  truncation?: VizTruncationInfo;
   startStepIndex: number;
   endStepIndex: number;
 }
@@ -131,6 +140,10 @@ export interface VizStep {
   operatorLabel?: string;
   transformDetail?: string;
   outputItems?: VizListItem[];
+  outputLabel?: string;
+  secondaryOutputItems?: VizListItem[];
+  secondaryOutputLabel?: string;
+  truncation?: VizTruncationInfo;
   accumulator?: {
     label: string;
     value: string;

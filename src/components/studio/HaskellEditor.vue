@@ -5,12 +5,10 @@ import {
   highlightHaskellLines,
   stripTrailingLineComment,
 } from '../../engine/haskellHighlighter';
+import { useEditorHistory } from '../../composables/useEditorHistory';
 import type { CompletionItem, StudioDiagnostic } from '../../types/studio';
 
 const LINE_HEIGHT = 22;
-const PADDING_TOP = 12;
-const PADDING_LEFT = 16;
-const GUTTER_WIDTH = 48;
 const MAX_COMPLETIONS = 8;
 
 const FALLBACK_COMPLETIONS: CompletionItem[] = [
@@ -34,14 +32,28 @@ const props = defineProps<{
   completions?: CompletionItem[];
   placeholder?: string;
   readOnly?: boolean;
+  compact?: boolean;
+  submitOnEnter?: boolean;
+  minHeight?: string;
+  enableHistoryArrows?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string): void;
   (e: 'run'): void;
   (e: 'save'): void;
+  (e: 'type-check'): void;
+  (e: 'history-prev'): void;
+  (e: 'history-next'): void;
   (e: 'cursor-change', pos: { line: number; column: number }): void;
 }>();
+
+const paddingTop = computed(() => (props.compact ? 8 : 12));
+const paddingLeft = computed(() => (props.compact ? 10 : 16));
+const gutterWidth = computed(() => (props.compact ? 36 : 48));
+
+const history = useEditorHistory({ value: props.modelValue, start: 0, end: 0 });
+let lastEmittedValue: string | null = props.modelValue;
 
 const rootRef = ref<HTMLElement | null>(null);
 const viewportRef = ref<HTMLElement | null>(null);
@@ -70,10 +82,11 @@ const autocompletePrefix = ref('');
 const autocompleteTokenStart = ref(0);
 const selectedCompletionIndex = ref(0);
 
-// Diagnostic popover state
+// Diagnostic popover & blur timer state
 const activeDiagnosticLine = ref<number | null>(null);
 const diagnosticPinned = ref(false);
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let blurCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
 const highlightedLines = computed(() =>
   highlightHaskellLines(props.modelValue, props.diagnostics),
@@ -164,19 +177,24 @@ const autocompletePosition = computed(() => {
   const rowCount = Math.min(filteredCompletions.value.length, MAX_COMPLETIONS);
   const popupHeight = rowCount * 42 + 30;
 
-  const caretY = PADDING_TOP + (cursorLine.value - 1) * LINE_HEIGHT - scrollTop.value;
+  const caretY = paddingTop.value + (cursorLine.value - 1) * LINE_HEIGHT - scrollTop.value;
   const caretX =
-    GUTTER_WIDTH + PADDING_LEFT + (cursorCol.value - 1) * charWidth.value - scrollLeft.value;
+    gutterWidth.value + paddingLeft.value + (cursorCol.value - 1) * charWidth.value - scrollLeft.value;
 
   let top = caretY + LINE_HEIGHT + 4;
-  if (top + popupHeight > rootHeight - 8 && caretY - popupHeight - 4 >= 6) {
-    top = caretY - popupHeight - 4;
+  if (props.compact && rootHeight < 220) {
+    // Float cleanly above compact drawer editors so popup is never clipped
+    top = Math.min(-popupHeight - 6, caretY - popupHeight - 4);
+  } else {
+    if (top + popupHeight > rootHeight - 8 && caretY - popupHeight - 4 >= 6) {
+      top = caretY - popupHeight - 4;
+    }
+    top = Math.max(6, Math.min(top, Math.max(6, rootHeight - popupHeight - 8)));
   }
-  top = Math.max(6, Math.min(top, Math.max(6, rootHeight - popupHeight - 8)));
 
   const left = Math.max(
-    GUTTER_WIDTH + 4,
-    Math.min(caretX, Math.max(GUTTER_WIDTH + 4, rootWidth - popupWidth - 8)),
+    gutterWidth.value + 4,
+    Math.min(caretX, Math.max(gutterWidth.value + 4, rootWidth - popupWidth - 8)),
   );
 
   return {
@@ -195,10 +213,10 @@ const diagnosticPopoverStyle = computed(() => {
   if (activeDiagnosticLine.value === null) return {};
   const rootWidth = rootRef.value?.clientWidth ?? 680;
   const rootHeight = rootRef.value?.clientHeight ?? 480;
-  const popoverWidth = Math.min(390, Math.max(260, rootWidth - GUTTER_WIDTH - 24));
+  const popoverWidth = Math.min(390, Math.max(260, rootWidth - gutterWidth.value - 24));
   const estimatedHeight = Math.min(220, activeDiagnostics.value.length * 76 + 24);
 
-  const lineTop = PADDING_TOP + (activeDiagnosticLine.value - 1) * LINE_HEIGHT - scrollTop.value;
+  const lineTop = paddingTop.value + (activeDiagnosticLine.value - 1) * LINE_HEIGHT - scrollTop.value;
   let top = lineTop + LINE_HEIGHT + 4;
   if (top + estimatedHeight > rootHeight - 8 && lineTop - estimatedHeight - 4 >= 6) {
     top = lineTop - estimatedHeight - 4;
@@ -207,10 +225,10 @@ const diagnosticPopoverStyle = computed(() => {
 
   const firstDiag = activeDiagnostics.value[0];
   const colOffset = firstDiag ? Math.max(0, (firstDiag.column - 1) * charWidth.value) : 0;
-  const rawLeft = GUTTER_WIDTH + PADDING_LEFT + colOffset - scrollLeft.value;
+  const rawLeft = gutterWidth.value + paddingLeft.value + colOffset - scrollLeft.value;
   const left = Math.max(
-    GUTTER_WIDTH + 6,
-    Math.min(rawLeft, Math.max(GUTTER_WIDTH + 6, rootWidth - popoverWidth - 10)),
+    gutterWidth.value + 6,
+    Math.min(rawLeft, Math.max(gutterWidth.value + 6, rootWidth - popoverWidth - 10)),
   );
 
   return {
@@ -356,11 +374,12 @@ function scrollActiveCompletionIntoView() {
   });
 }
 
-function applyTextChange(nextValue: string, nextStart: number, nextEnd = nextStart) {
+function applySnapshotToTextarea(nextValue: string, nextStart: number, nextEnd = nextStart) {
   const ta = textareaRef.value;
   if (ta) {
     ta.value = nextValue;
   }
+  lastEmittedValue = nextValue;
   emit('update:modelValue', nextValue);
   lastSelectionStart.value = nextStart;
   lastSelectionEnd.value = nextEnd;
@@ -372,6 +391,15 @@ function applyTextChange(nextValue: string, nextStart: number, nextEnd = nextSta
     updateCursorState();
     syncScroll();
   });
+}
+
+function applyTextChange(nextValue: string, nextStart: number, nextEnd = nextStart, atomic = true) {
+  const ta = textareaRef.value;
+  if (ta) {
+    history.syncCaret(ta.selectionStart, ta.selectionEnd);
+  }
+  history.push({ value: nextValue, start: nextStart, end: nextEnd }, atomic);
+  applySnapshotToTextarea(nextValue, nextStart, nextEnd);
 }
 
 function acceptCompletion(item: CompletionItem | undefined) {
@@ -497,6 +525,8 @@ function handleTabKey(ta: HTMLTextAreaElement, isShift: boolean) {
 
 function handleInput(e: Event) {
   const ta = e.target as HTMLTextAreaElement;
+  lastEmittedValue = ta.value;
+  history.push({ value: ta.value, start: ta.selectionStart, end: ta.selectionEnd }, false);
   emit('update:modelValue', ta.value);
   updateCursorState();
   syncScroll();
@@ -510,17 +540,49 @@ function handleKeydown(e: KeyboardEvent) {
   const ta = textareaRef.value;
   if (!ta) return;
 
+  const isMod = e.ctrlKey || e.metaKey;
+  const lowerKey = e.key.toLowerCase();
+
   // Global editor shortcuts
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+  if (isMod && e.key === 'Enter') {
     e.preventDefault();
+    e.stopPropagation();
     closeAutocomplete();
-    emit('run');
+    if (e.shiftKey) {
+      emit('type-check');
+    } else {
+      emit('run');
+    }
     return;
   }
 
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+  if (isMod && lowerKey === 's') {
     e.preventDefault();
+    e.stopPropagation();
     emit('save');
+    return;
+  }
+
+  // Undo / Redo via managed editor history stack (preserves atomic edits)
+  if (!props.readOnly && isMod && !e.altKey && lowerKey === 'z') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeAutocomplete();
+    const snap = e.shiftKey ? history.redo() : history.undo();
+    if (snap) {
+      applySnapshotToTextarea(snap.value, snap.start, snap.end);
+    }
+    return;
+  }
+
+  if (!props.readOnly && isMod && !e.altKey && !e.shiftKey && lowerKey === 'y') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeAutocomplete();
+    const snap = history.redo();
+    if (snap) {
+      applySnapshotToTextarea(snap.value, snap.start, snap.end);
+    }
     return;
   }
 
@@ -559,6 +621,26 @@ function handleKeydown(e: KeyboardEvent) {
     }
   }
 
+  // Optional single-line history arrow navigation (e.g. GHCi drawer prompt)
+  if (
+    props.enableHistoryArrows &&
+    !ta.value.includes('\n') &&
+    !e.shiftKey &&
+    !e.altKey &&
+    !isMod
+  ) {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      emit('history-prev');
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      emit('history-next');
+      return;
+    }
+  }
+
   if (e.key === 'Escape' && activeDiagnosticLine.value !== null) {
     e.preventDefault();
     dismissDiagnostic();
@@ -569,7 +651,12 @@ function handleKeydown(e: KeyboardEvent) {
 
   if (e.key === 'Enter') {
     e.preventDefault();
-    handleEnterKey(ta);
+    if (props.submitOnEnter && !e.shiftKey) {
+      closeAutocomplete();
+      emit('run');
+    } else {
+      handleEnterKey(ta);
+    }
     return;
   }
 
@@ -603,7 +690,7 @@ function handleTextareaMouseMove(e: MouseEvent) {
   if (!ta) return;
 
   const rect = ta.getBoundingClientRect();
-  const y = e.clientY - rect.top + ta.scrollTop - PADDING_TOP;
+  const y = e.clientY - rect.top + ta.scrollTop - paddingTop.value;
   const hoveredLine = Math.floor(y / LINE_HEIGHT) + 1;
 
   if (hoveredLine >= 1 && hoveredLine <= lineCount.value && diagnosticsByLine.value.has(hoveredLine)) {
@@ -671,14 +758,22 @@ function handleGutterLineLeave() {
 }
 
 function handleFocus() {
+  if (blurCloseTimer) {
+    clearTimeout(blurCloseTimer);
+    blurCloseTimer = null;
+  }
   isFocused.value = true;
   updateCursorState();
 }
 
 function handleBlur() {
   isFocused.value = false;
+  if (blurCloseTimer) {
+    clearTimeout(blurCloseTimer);
+  }
   // Delay closing autocomplete slightly so mousedown on popup item fires cleanly
-  setTimeout(() => {
+  blurCloseTimer = setTimeout(() => {
+    blurCloseTimer = null;
     if (!isFocused.value) {
       closeAutocomplete();
     }
@@ -727,11 +822,11 @@ function focusLocation(line: number, column = 1) {
   const viewWidth = ta.clientWidth || 500;
   const targetScrollTop = Math.max(
     0,
-    PADDING_TOP + (clampedLine - 1) * LINE_HEIGHT - viewHeight / 2 + LINE_HEIGHT / 2,
+    paddingTop.value + (clampedLine - 1) * LINE_HEIGHT - viewHeight / 2 + LINE_HEIGHT / 2,
   );
   const targetScrollLeft = Math.max(
     0,
-    PADDING_LEFT + Math.max(0, column - 1) * charWidth.value - viewWidth * 0.4,
+    paddingLeft.value + Math.max(0, column - 1) * charWidth.value - viewWidth * 0.4,
   );
 
   ta.scrollTo({
@@ -794,7 +889,11 @@ watch(
 
 watch(
   () => props.modelValue,
-  () => {
+  (newVal) => {
+    if (newVal !== lastEmittedValue) {
+      lastEmittedValue = newVal;
+      history.reset({ value: newVal, start: newVal.length, end: newVal.length });
+    }
     nextTick(() => {
       syncScroll();
       const ta = textareaRef.value;
@@ -815,6 +914,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (flashTimer) clearTimeout(flashTimer);
+  if (blurCloseTimer) clearTimeout(blurCloseTimer);
   cancelHoverClose();
 });
 
@@ -829,7 +929,8 @@ defineExpose({
   <div
     ref="rootRef"
     class="he-root"
-    :class="{ 'is-focused': isFocused, 'is-readonly': readOnly }"
+    :class="{ 'is-focused': isFocused, 'is-readonly': readOnly, 'is-compact': compact }"
+    :style="minHeight ? { minHeight } : undefined"
   >
     <!-- Hidden monospace cell width probe -->
     <span ref="measureRef" class="he-char-measure" aria-hidden="true">0000000000</span>
@@ -1216,6 +1317,55 @@ defineExpose({
   background: var(--he-selection);
   color: transparent;
   -webkit-text-fill-color: transparent;
+}
+
+.he-textarea:focus {
+  outline: none;
+}
+
+/* Compact embedding mode (e.g. GHCi slide-over drawer) */
+.he-root.is-compact {
+  min-height: 92px;
+  overflow: visible;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-strong, rgba(24, 26, 31, 0.22));
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.he-root.is-compact .he-body {
+  border-radius: inherit;
+}
+
+.he-root.is-compact.is-focused {
+  border-color: var(--accent, #1e5a50);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(30, 90, 80, 0.14));
+}
+
+.he-root.is-compact .he-gutter {
+  flex: 0 0 36px;
+  width: 36px;
+}
+
+.he-root.is-compact .he-gutter-inner {
+  padding: 8px 0 14px 0;
+}
+
+.he-root.is-compact .he-gutter-line {
+  padding-right: 7px;
+  font-size: 11px;
+}
+
+.he-root.is-compact .he-pre-inner {
+  padding: 8px 16px 14px 10px;
+}
+
+.he-root.is-compact .he-code-line {
+  margin: 0 -16px 0 -10px;
+  padding: 0 16px 0 10px;
+}
+
+.he-root.is-compact .he-textarea {
+  padding: 8px 16px 14px 10px;
 }
 
 /* Custom subtle dark scrollbars for the editor */

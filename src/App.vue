@@ -134,8 +134,14 @@ const parseRouteHash = (rawHash: string): ParsedHashRoute | null => {
   const withoutLead = rawHash.slice(1); // '/reader/10#sec-id'
   const secondHashIdx = withoutLead.indexOf('#');
   const pathPart = secondHashIdx >= 0 ? withoutLead.slice(0, secondHashIdx) : withoutLead;
-  const sectionId =
-    secondHashIdx >= 0 ? decodeURIComponent(withoutLead.slice(secondHashIdx + 1)) : undefined;
+  let sectionId: string | undefined;
+  if (secondHashIdx >= 0) {
+    try {
+      sectionId = decodeURIComponent(withoutLead.slice(secondHashIdx + 1));
+    } catch {
+      sectionId = undefined;
+    }
+  }
 
   const segments = pathPart.split('/').filter(Boolean);
   const modeSeg = segments[0];
@@ -269,18 +275,13 @@ const targetHackageQuery = ref<string | null>(null);
 
 // GHCi Workbench Drawer + Incoming Code Dispatch (lazy-mounted on first use, session preserved)
 const ghciOpen = ref<boolean>(false);
-const ghciHasOpened = ref<boolean>(initialHashRoute?.mode === 'sandbox');
-const incomingGhci = ref<IncomingGhciCode | null>(null);
+const ghciHasOpened = ref<boolean>(false);
+const incomingDrawerCode = ref<IncomingGhciCode | null>(null);
+const incomingWorkbenchCode = ref<IncomingGhciCode | null>(null);
 let ghciNonce = 1;
 
 watch(ghciOpen, (isOpen) => {
   if (isOpen) {
-    ghciHasOpened.value = true;
-  }
-});
-
-watch(activeMode, (mode) => {
-  if (mode === 'sandbox') {
     ghciHasOpened.value = true;
   }
 });
@@ -847,7 +848,7 @@ const handleToggleTheme = () => {
 
 const handleLoadGhci = (code: string, label?: string) => {
   ghciHasOpened.value = true;
-  incomingGhci.value = {
+  incomingDrawerCode.value = {
     code,
     label,
     nonce: ghciNonce++,
@@ -859,7 +860,7 @@ const handleLoadGhci = (code: string, label?: string) => {
 
 const handleOpenInWorkbench = async (code: string, label?: string) => {
   ghciOpen.value = false;
-  incomingGhci.value = {
+  incomingWorkbenchCode.value = {
     code,
     label,
     nonce: ghciNonce++,
@@ -987,6 +988,7 @@ const handleSearchHackage = async (query: string) => {
             :reader-theme="readerTheme"
             :requested-section-id="requestedSectionId"
             @load-ghci="handleLoadGhci"
+            @open-in-workbench="handleOpenInWorkbench"
             @toggle-complete="handleToggleComplete"
             @select-chapter="handleSelectChapter"
             @active-section="(id) => (activeSectionId = id)"
@@ -1037,7 +1039,7 @@ const handleSearchHackage = async (query: string) => {
         <div class="sandbox-container">
           <GhciSandboxView
             :key="asyncRetryKeys.ghciSandbox"
-            :incoming-code="incomingGhci"
+            :incoming-code="incomingWorkbenchCode"
           />
         </div>
       </main>
@@ -1057,8 +1059,7 @@ const handleSearchHackage = async (query: string) => {
       v-if="activeMode !== 'sandbox' && (ghciHasOpened || ghciOpen)"
       :key="asyncRetryKeys.ghciDrawer"
       v-model:open="ghciOpen"
-      :embedded="false"
-      :incoming-code="incomingGhci"
+      :incoming-code="incomingDrawerCode"
       @open-in-workbench="handleOpenInWorkbench"
     />
 

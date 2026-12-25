@@ -42,6 +42,7 @@ import {
 } from '../data/chapterKnowledge';
 import ManimEmbed from './ManimEmbed.vue';
 import ReductionStepper from './ReductionStepper.vue';
+import { parseInlineRuns, parseProseBlocks } from '../utils/proseTokenizer';
 
 const props = defineProps<{
   chapter: Chapter;
@@ -54,6 +55,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'load-ghci', code: string, label?: string): void;
+  (e: 'open-in-workbench', code: string, label?: string): void;
   (e: 'toggle-complete', chapterId: number): void;
   (e: 'select-chapter', chapterId: number): void;
   (e: 'active-section', sectionId: string): void;
@@ -457,30 +459,6 @@ const allSectionCodes = (code?: CodeSnippet, extraCodes?: CodeSnippet[]): CodeSn
   return list;
 };
 
-// Safe inline-code tokenizer (`...`) for narrative prose (no v-html)
-interface TextRun {
-  text: string;
-  isCode: boolean;
-}
-
-const parseInlineCode = (paragraph: string): TextRun[] => {
-  const runs: TextRun[] = [];
-  const regex = /`([^`]+)`/g;
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(paragraph)) !== null) {
-    if (match.index > lastIdx) {
-      runs.push({ text: paragraph.slice(lastIdx, match.index), isCode: false });
-    }
-    runs.push({ text: match[1] ?? '', isCode: true });
-    lastIdx = match.index + match[0].length;
-  }
-  if (lastIdx < paragraph.length) {
-    runs.push({ text: paragraph.slice(lastIdx), isCode: false });
-  }
-  return runs.length > 0 ? runs : [{ text: paragraph, isCode: false }];
-};
-
 const handleCopyCode = async (snippet: CodeSnippet) => {
   try {
     await navigator.clipboard.writeText(snippet.displayCode || snippet.code);
@@ -495,6 +473,10 @@ const handleCopyCode = async (snippet: CodeSnippet) => {
 
 const runSnippet = (snippet: CodeSnippet) => {
   emit('load-ghci', snippet.code, `${props.chapter.partNumber} · ${snippet.title}`);
+};
+
+const openSnippetInWorkbench = (snippet: CodeSnippet) => {
+  emit('open-in-workbench', snippet.code, `${props.chapter.partNumber} · ${snippet.title}`);
 };
 
 const checkSnippetType = (snippet: CodeSnippet) => {
@@ -649,12 +631,60 @@ onUnmounted(() => {
           <p v-if="sec.lead" class="section-lead">{{ sec.lead }}</p>
 
           <div class="prose-paragraphs">
-            <p v-for="(para, pIdx) in sec.content" :key="pIdx" class="prose-p">
-              <template v-for="(run, rIdx) in parseInlineCode(para)" :key="rIdx">
-                <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
-                <template v-else>{{ run.text }}</template>
+            <template v-for="(para, pIdx) in sec.content" :key="pIdx">
+              <template v-for="(block, bIdx) in parseProseBlocks(para)" :key="`${pIdx}-${bIdx}`">
+                <p v-if="block.type === 'paragraph'" class="prose-p">
+                  <template v-for="(run, rIdx) in block.runs" :key="rIdx">
+                    <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                    <strong v-else-if="run.kind === 'bold'" class="prose-strong">
+                      <template v-for="(child, cIdx) in run.children" :key="cIdx">
+                        <code v-if="child.kind === 'code'" class="inline-code">{{ child.text }}</code>
+                        <span v-else-if="child.kind === 'math'" class="prose-math">{{ child.text }}</span>
+                        <template v-else>{{ child.text }}</template>
+                      </template>
+                    </strong>
+                    <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
+                    <template v-else>{{ run.text }}</template>
+                  </template>
+                </p>
+
+                <ol v-else-if="block.type === 'list' && block.ordered" class="prose-list prose-list--ordered">
+                  <li v-for="(itemRuns, iIdx) in block.items" :key="iIdx" class="prose-list-item">
+                    <template v-for="(run, rIdx) in itemRuns" :key="rIdx">
+                      <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                      <strong v-else-if="run.kind === 'bold'" class="prose-strong">
+                        <template v-for="(child, cIdx) in run.children" :key="cIdx">
+                          <code v-if="child.kind === 'code'" class="inline-code">{{ child.text }}</code>
+                          <span v-else-if="child.kind === 'math'" class="prose-math">{{ child.text }}</span>
+                          <template v-else>{{ child.text }}</template>
+                        </template>
+                      </strong>
+                      <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
+                      <template v-else>{{ run.text }}</template>
+                    </template>
+                  </li>
+                </ol>
+
+                <ul v-else-if="block.type === 'list'" class="prose-list">
+                  <li v-for="(itemRuns, iIdx) in block.items" :key="iIdx" class="prose-list-item">
+                    <template v-for="(run, rIdx) in itemRuns" :key="rIdx">
+                      <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                      <strong v-else-if="run.kind === 'bold'" class="prose-strong">
+                        <template v-for="(child, cIdx) in run.children" :key="cIdx">
+                          <code v-if="child.kind === 'code'" class="inline-code">{{ child.text }}</code>
+                          <span v-else-if="child.kind === 'math'" class="prose-math">{{ child.text }}</span>
+                          <template v-else>{{ child.text }}</template>
+                        </template>
+                      </strong>
+                      <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
+                      <template v-else>{{ run.text }}</template>
+                    </template>
+                  </li>
+                </ul>
+
+                <pre v-else class="prose-fenced-code"><code>{{ block.code }}</code></pre>
               </template>
-            </p>
+            </template>
           </div>
         </div>
 
@@ -713,8 +743,16 @@ onUnmounted(() => {
             <span class="keypoints-kicker">核心要点</span>
             <ul class="keypoints-list">
               <li v-for="(kp, kIdx) in sec.keyPoints" :key="kIdx">
-                <template v-for="(run, rIdx) in parseInlineCode(kp)" :key="rIdx">
-                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                <template v-for="(run, rIdx) in parseInlineRuns(kp)" :key="rIdx">
+                  <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                  <strong v-else-if="run.kind === 'bold'" class="prose-strong">
+                    <template v-for="(child, cIdx) in run.children" :key="cIdx">
+                      <code v-if="child.kind === 'code'" class="inline-code">{{ child.text }}</code>
+                      <span v-else-if="child.kind === 'math'" class="prose-math">{{ child.text }}</span>
+                      <template v-else>{{ child.text }}</template>
+                    </template>
+                  </strong>
+                  <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                   <template v-else>{{ run.text }}</template>
                 </template>
               </li>
@@ -755,6 +793,16 @@ onUnmounted(() => {
               >
                 <Code2 :size="13" />
                 <span>:t</span>
+              </button>
+
+              <button
+                type="button"
+                class="code-action-workbench"
+                title="在编程工作台打开并运行求值可视化"
+                @click="openSnippetInWorkbench(snippet)"
+              >
+                <Sparkles :size="13" />
+                <span>工作台</span>
               </button>
 
               <button
@@ -803,8 +851,16 @@ onUnmounted(() => {
               <h3 class="pitfall-title">{{ sec.pitfall.title }}</h3>
             </div>
             <p class="pitfall-body">
-              <template v-for="(run, rIdx) in parseInlineCode(sec.pitfall.body)" :key="rIdx">
-                <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+              <template v-for="(run, rIdx) in parseInlineRuns(sec.pitfall.body)" :key="rIdx">
+                <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                <strong v-else-if="run.kind === 'bold'" class="prose-strong">
+                  <template v-for="(child, cIdx) in run.children" :key="cIdx">
+                    <code v-if="child.kind === 'code'" class="inline-code">{{ child.text }}</code>
+                    <span v-else-if="child.kind === 'math'" class="prose-math">{{ child.text }}</span>
+                    <template v-else>{{ child.text }}</template>
+                  </template>
+                </strong>
+                <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                 <template v-else>{{ run.text }}</template>
               </template>
             </p>
@@ -884,10 +940,12 @@ onUnmounted(() => {
 
               <p class="inline-check-question">
                 <template
-                  v-for="(run, rIdx) in parseInlineCode(inlineCheckBySection[sIdx]!.quiz.question)"
+                  v-for="(run, rIdx) in parseInlineRuns(inlineCheckBySection[sIdx]!.quiz.question)"
                   :key="rIdx"
                 >
-                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                  <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                  <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                   <template v-else>{{ run.text }}</template>
                 </template>
               </p>
@@ -922,8 +980,10 @@ onUnmounted(() => {
                 >
                   <span class="option-letter mono-num">{{ String.fromCharCode(65 + oIdx) }}</span>
                   <span class="option-text">
-                    <template v-for="(run, rIdx) in parseInlineCode(opt)" :key="rIdx">
-                      <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <template v-for="(run, rIdx) in parseInlineRuns(opt)" :key="rIdx">
+                      <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                      <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                      <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                       <template v-else>{{ run.text }}</template>
                     </template>
                   </span>
@@ -986,10 +1046,12 @@ onUnmounted(() => {
               <p v-if="revealedHints[inlineCheckBySection[sIdx]!.quiz.id]" class="quiz-hint">
                 <strong>提示：</strong>
                 <template
-                  v-for="(run, rIdx) in parseInlineCode(inlineCheckBySection[sIdx]!.quiz.hint)"
+                  v-for="(run, rIdx) in parseInlineRuns(inlineCheckBySection[sIdx]!.quiz.hint)"
                   :key="rIdx"
                 >
-                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                  <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                  <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                   <template v-else>{{ run.text }}</template>
                 </template>
               </p>
@@ -1014,12 +1076,14 @@ onUnmounted(() => {
                 </p>
                 <p class="explanation-body">
                   <template
-                    v-for="(run, rIdx) in parseInlineCode(
+                    v-for="(run, rIdx) in parseInlineRuns(
                       inlineCheckBySection[sIdx]!.quiz.explanation,
                     )"
                     :key="rIdx"
                   >
-                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                    <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                    <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                     <template v-else>{{ run.text }}</template>
                   </template>
                 </p>
@@ -1094,8 +1158,10 @@ onUnmounted(() => {
                   <Check v-if="checkedTakeaways[takeawayKey(tIdx)]" :size="12" :stroke-width="2.6" />
                 </span>
                 <span class="takeaway-text">
-                  <template v-for="(run, rIdx) in parseInlineCode(item)" :key="rIdx">
-                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-for="(run, rIdx) in parseInlineRuns(item)" :key="rIdx">
+                    <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                    <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                    <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                     <template v-else>{{ run.text }}</template>
                   </template>
                 </span>
@@ -1181,8 +1247,10 @@ onUnmounted(() => {
               }}
             </span>
             <p class="next-preview-text">
-              <template v-for="(run, rIdx) in parseInlineCode(chapter.nextChapterPreview)" :key="rIdx">
-                <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+              <template v-for="(run, rIdx) in parseInlineRuns(chapter.nextChapterPreview)" :key="rIdx">
+                <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                 <template v-else>{{ run.text }}</template>
               </template>
             </p>
@@ -1234,15 +1302,19 @@ onUnmounted(() => {
               <dt class="summary-dt">
                 <AlertTriangle :size="14" class="summary-warn-icon" />
                 <span>
-                  <template v-for="(run, rIdx) in parseInlineCode(item.title)" :key="rIdx">
-                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-for="(run, rIdx) in parseInlineRuns(item.title)" :key="rIdx">
+                    <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                    <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                    <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                     <template v-else>{{ run.text }}</template>
                   </template>
                 </span>
               </dt>
               <dd class="summary-dd">
-                <template v-for="(run, rIdx) in parseInlineCode(item.detail)" :key="rIdx">
-                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                <template v-for="(run, rIdx) in parseInlineRuns(item.detail)" :key="rIdx">
+                  <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                  <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                  <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                   <template v-else>{{ run.text }}</template>
                 </template>
               </dd>
@@ -1289,8 +1361,10 @@ onUnmounted(() => {
               <div class="quiz-question-row">
                 <span class="quiz-num mono-num">Q{{ qIdx + 1 }}</span>
                 <p class="quiz-question">
-                  <template v-for="(run, rIdx) in parseInlineCode(quiz.question)" :key="rIdx">
-                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-for="(run, rIdx) in parseInlineRuns(quiz.question)" :key="rIdx">
+                    <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                    <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                    <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                     <template v-else>{{ run.text }}</template>
                   </template>
                 </p>
@@ -1314,8 +1388,10 @@ onUnmounted(() => {
                 >
                   <span class="option-letter mono-num">{{ String.fromCharCode(65 + oIdx) }}</span>
                   <span class="option-text">
-                    <template v-for="(run, rIdx) in parseInlineCode(opt)" :key="rIdx">
-                      <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                    <template v-for="(run, rIdx) in parseInlineRuns(opt)" :key="rIdx">
+                      <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                      <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                      <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                       <template v-else>{{ run.text }}</template>
                     </template>
                   </span>
@@ -1355,8 +1431,10 @@ onUnmounted(() => {
 
               <p v-if="revealedHints[quiz.id]" class="quiz-hint">
                 <strong>提示：</strong>
-                <template v-for="(run, rIdx) in parseInlineCode(quiz.hint)" :key="rIdx">
-                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                <template v-for="(run, rIdx) in parseInlineRuns(quiz.hint)" :key="rIdx">
+                  <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                  <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                  <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                   <template v-else>{{ run.text }}</template>
                 </template>
               </p>
@@ -1378,8 +1456,10 @@ onUnmounted(() => {
                   }}
                 </p>
                 <p class="explanation-body">
-                  <template v-for="(run, rIdx) in parseInlineCode(quiz.explanation)" :key="rIdx">
-                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-for="(run, rIdx) in parseInlineRuns(quiz.explanation)" :key="rIdx">
+                    <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                    <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                    <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                     <template v-else>{{ run.text }}</template>
                   </template>
                 </p>
@@ -1411,8 +1491,10 @@ onUnmounted(() => {
               <p class="exercise-prompt">
                 <span class="exercise-num mono-num">0{{ eIdx + 1 }}</span>
                 <span>
-                  <template v-for="(run, rIdx) in parseInlineCode(ex.prompt)" :key="rIdx">
-                    <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                  <template v-for="(run, rIdx) in parseInlineRuns(ex.prompt)" :key="rIdx">
+                    <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                    <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                    <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                     <template v-else>{{ run.text }}</template>
                   </template>
                 </span>
@@ -1450,8 +1532,10 @@ onUnmounted(() => {
 
               <p v-if="openExHints[eIdx]" class="exercise-hint">
                 <strong>提示：</strong>
-                <template v-for="(run, rIdx) in parseInlineCode(ex.hint)" :key="rIdx">
-                  <code v-if="run.isCode" class="inline-code">{{ run.text }}</code>
+                <template v-for="(run, rIdx) in parseInlineRuns(ex.hint)" :key="rIdx">
+                  <code v-if="run.kind === 'code'" class="inline-code">{{ run.text }}</code>
+                  <strong v-else-if="run.kind === 'bold'" class="prose-strong">{{ run.text }}</strong>
+                  <span v-else-if="run.kind === 'math'" class="prose-math">{{ run.text }}</span>
                   <template v-else>{{ run.text }}</template>
                 </template>
               </p>
@@ -2021,6 +2105,52 @@ onUnmounted(() => {
   color: var(--ink-primary);
 }
 
+.prose-strong {
+  font-weight: 650;
+  color: var(--ink-primary);
+}
+
+.prose-math {
+  font-family: 'Cambria Math', 'STIX Two Math', var(--font-display), Georgia, serif;
+  font-size: 0.98em;
+  letter-spacing: 0.01em;
+  color: var(--ink-primary);
+  padding: 0 0.08em;
+}
+
+.prose-list {
+  margin: 0;
+  padding-left: 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 1rem;
+  line-height: 1.82;
+  color: var(--ink-primary);
+}
+
+.prose-list--ordered {
+  list-style-type: decimal;
+}
+
+.prose-list-item::marker {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.prose-fenced-code {
+  margin: 0.25rem 0;
+  padding: 0.85rem 1.05rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-code);
+  background-color: var(--bg-code);
+  color: var(--ink-code);
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  line-height: 1.62;
+  overflow-x: auto;
+}
+
 /* Imperative vs Haskell Contrast Plate */
 .contrast-plate {
   border-radius: var(--radius-lg);
@@ -2274,6 +2404,27 @@ onUnmounted(() => {
   background: rgba(255, 255, 255, 0.1);
   color: #ffffff;
   border-color: rgba(232, 236, 242, 0.3);
+}
+
+.code-action-workbench {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  height: 30px;
+  padding: 0 0.66rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(115, 191, 178, 0.38);
+  background: rgba(115, 191, 178, 0.12);
+  color: #a8ddd3;
+  font-size: 0.76rem;
+  font-weight: 600;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.code-action-workbench:hover {
+  background: rgba(115, 191, 178, 0.22);
+  border-color: rgba(115, 191, 178, 0.65);
+  color: #e4faf5;
 }
 
 .code-action-run {
@@ -3833,7 +3984,28 @@ onUnmounted(() => {
   }
 
   .code-action-ghost,
-  .code-action-run {
+  .code-action-workbench {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  height: 30px;
+  padding: 0 0.66rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(115, 191, 178, 0.38);
+  background: rgba(115, 191, 178, 0.12);
+  color: #a8ddd3;
+  font-size: 0.76rem;
+  font-weight: 600;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.code-action-workbench:hover {
+  background: rgba(115, 191, 178, 0.22);
+  border-color: rgba(115, 191, 178, 0.65);
+  color: #e4faf5;
+}
+
+.code-action-run {
     min-height: 40px;
     height: auto;
     padding: 0.4rem 0.72rem;

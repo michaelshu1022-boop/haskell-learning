@@ -29,6 +29,7 @@ import type {
   VizListItem,
   VizStep,
 } from '../../types/studio';
+import VisualizerTruncationBadge from './VisualizerTruncationBadge.vue';
 
 const props = defineProps<{
   result: StudioEvalResult | null;
@@ -58,6 +59,8 @@ const VIZ_KIND_META: Record<VizKind, { tag: string; label: string }> = {
   zip: { tag: 'ZIP', label: '多轨对齐配对' },
   'take-lazy': { tag: 'LAZY', label: '惰性按需流' },
   slice: { tag: 'SLICE', label: '序列切片截取' },
+  partition: { tag: 'PARTITION', label: '二分过滤' },
+  group: { tag: 'GROUP', label: '相邻分组' },
   reorder: { tag: 'REORDER', label: '序列重排合并' },
   container: { tag: 'CONTEXT', label: '容器上下文计算' },
   recursion: { tag: 'RECURSION', label: '等式递归栈' },
@@ -85,9 +88,14 @@ const isScrubbing = ref(false);
 
 // Non-reactive snapshot of previous step IDs so updating them does not cause extra re-renders
 let prevOutputIds = new Set<string>();
+let prevSecondaryOutputIds = new Set<string>();
 let prevRejectedIds = new Set<string>();
 let prevPipelineItemIds = new Set<string>();
 let lastStageKey = '';
+let lastStepIndex = -1;
+let lastResultRef: StudioEvalResult | null = null;
+let animToken = 0;
+let isUnmounted = false;
 
 let gsapCtx: gsap.Context | null = null;
 let playTimer: ReturnType<typeof setInterval> | null = null;
@@ -341,6 +349,12 @@ function isFreshOutput(item: VizListItem, idx: number, list: VizListItem[]): boo
   return idx === list.length - 1 && prevOutputIds.size < list.length;
 }
 
+function isFreshSecondaryOutput(item: VizListItem, idx: number, list: VizListItem[]): boolean {
+  if (item.status === 'produced') return true;
+  if (!prevSecondaryOutputIds.has(item.id)) return true;
+  return idx === list.length - 1 && prevSecondaryOutputIds.size < list.length;
+}
+
 function isFreshRejected(item: VizListItem): boolean {
   return item.status === 'rejected' && !prevRejectedIds.has(item.id);
 }
@@ -483,12 +497,48 @@ function onProgressKeyDown(event: KeyboardEvent): void {
   }
 }
 
+function onRootKeyDown(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (!props.result?.ok || totalSteps.value <= 1) return;
+
+  const target = event.target as HTMLElement | null;
+  if (target) {
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+      return;
+    }
+    if ((event.key === ' ' || event.code === 'Space') && tag === 'BUTTON') {
+      return;
+    }
+  }
+
+  if (event.key === ' ' || event.code === 'Space') {
+    event.preventDefault();
+    togglePlay();
+  } else if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    handlePrev();
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    handleNext();
+  } else if (event.key === 'Home') {
+    event.preventDefault();
+    handleReset();
+  } else if (event.key === 'End') {
+    event.preventDefault();
+    stopPlayback();
+    setStep(totalSteps.value - 1);
+  }
+}
+
 function snapshotCurrentIds(step: VizStep | null): void {
   const outIds = new Set<string>();
+  const secOutIds = new Set<string>();
   const rejIds = new Set<string>();
   const pipeIds = new Set<string>();
   if (step) {
     for (const item of step.outputItems ?? []) outIds.add(item.id);
+    for (const item of step.secondaryOutputItems ?? []) secOutIds.add(item.id);
     for (const item of step.inputItems ?? []) {
       if (item.status === 'rejected') rejIds.add(item.id);
     }
@@ -499,6 +549,7 @@ function snapshotCurrentIds(step: VizStep | null): void {
     });
   }
   prevOutputIds = outIds;
+  prevSecondaryOutputIds = secOutIds;
   prevRejectedIds = rejIds;
   prevPipelineItemIds = pipeIds;
 }
@@ -508,7 +559,7 @@ function getStageKey(): string {
   return `${step?.stageId ?? activeStageIndex.value}:${activeVizKind.value}`;
 }
 
-function runStepAnimation(): void {
+function runStepAnimation(options: { skipEntrance?: boolean } = {}): void {
   const stage = stageRef.value;
   if (!stage) return;
 
@@ -519,7 +570,7 @@ function runStepAnimation(): void {
   const stageChanged = lastStageKey !== '' && lastStageKey !== nextStageKey;
   lastStageKey = nextStageKey;
 
-  if (prefersReducedMotion()) {
+  if (prefersReducedMotion() || options.skipEntrance) {
     snapshotCurrentIds(activeStep.value);
     return;
   }
@@ -766,29 +817,36 @@ function runStepAnimation(): void {
 }
 
 watch(
-  () => props.result,
-  async (nextResult) => {
-    stopPlayback();
-    prevOutputIds = new Set();
-    prevRejectedIds = new Set();
-    prevPipelineItemIds = new Set();
-    lastStageKey = '';
-    if (nextResult?.ok) {
-      await nextTick();
-      runStepAnimation();
-    } else {
+  [() => props.result, safeStepIndex],
+  async ([nextResult, nextIdx]) => {
+    const resultChanged = nextResult !== lastResultRef;
+    const prevIdx = lastStepIndex;
+    lastResultRef = nextResult;
+    lastStepIndex = nextIdx;
+
+    const token = ++animToken;
+
+    if (resultChanged) {
+      stopPlayback();
+      prevOutputIds = new Set();
+      prevSecondaryOutputIds = new Set();
+      prevRejectedIds = new Set();
+      prevPipelineItemIds = new Set();
+      lastStageKey = '';
+    }
+
+    if (!nextResult?.ok) {
       gsapCtx?.revert();
       gsapCtx = null;
+      return;
     }
-  },
-);
 
-watch(
-  safeStepIndex,
-  async () => {
-    if (!props.result?.ok) return;
     await nextTick();
-    runStepAnimation();
+    if (isUnmounted || token !== animToken) return;
+
+    const skipEntrance =
+      !resultChanged && (isScrubbing.value || (prevIdx >= 0 && nextIdx < prevIdx));
+    runStepAnimation({ skipEntrance });
   },
 );
 
@@ -808,13 +866,19 @@ watch(
 );
 
 onMounted(async () => {
+  lastResultRef = props.result;
+  lastStepIndex = safeStepIndex.value;
   if (props.result?.ok) {
+    const token = ++animToken;
     await nextTick();
+    if (isUnmounted || token !== animToken) return;
     runStepAnimation();
   }
 });
 
 onUnmounted(() => {
+  isUnmounted = true;
+  animToken += 1;
   stopPlayback();
   gsapCtx?.revert();
   gsapCtx = null;
@@ -822,7 +886,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="ev-root" aria-label="Evaluation Visualizer 求值可视化">
+  <section
+    class="ev-root"
+    tabindex="0"
+    aria-label="Evaluation Visualizer 求值可视化"
+    @keydown="onRootKeyDown"
+  >
     <!-- Empty State -->
     <div v-if="!result" class="ev-state-card ev-state-card--empty">
       <div class="ev-state-head">
@@ -888,6 +957,13 @@ onUnmounted(() => {
               <div class="ev-stage-chip-top">
                 <span class="ev-stage-chip-num">{{ idx + 1 }}</span>
                 <span class="ev-stage-chip-name">{{ stage.name || stage.label }}</span>
+                <span
+                  v-if="stage.truncation"
+                  class="ev-stage-chip-trunc"
+                  :title="`显示前 ${stage.truncation.shown} / 共 ${stage.truncation.total} 项（已省略 ${stage.truncation.omitted} 项）`"
+                >
+                  …
+                </span>
                 <Check
                   v-if="idx < activeStageIndex"
                   :size="10"
@@ -920,6 +996,10 @@ onUnmounted(() => {
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span>输入</span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
             </div>
             <div
               class="viz-list-shell"
@@ -949,6 +1029,13 @@ onUnmounted(() => {
                     <Check :size="10" />
                   </span>
                 </div>
+                <span
+                  v-if="currentStep.truncation"
+                  class="viz-token viz-token--ellipsis"
+                  :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                >
+                  … +{{ currentStep.truncation.omitted }}
+                </span>
                 <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
@@ -1007,11 +1094,18 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 2. FILTER STAGE -->
-        <div v-else-if="activeVizKind === 'filter'" class="viz-layout viz-layout--lanes">
+        <!-- 2. FILTER & PARTITION STAGE -->
+        <div
+          v-else-if="activeVizKind === 'filter' || activeVizKind === 'partition'"
+          class="viz-layout viz-layout--lanes"
+        >
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span>输入</span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
             </div>
             <div
               class="viz-list-shell"
@@ -1042,6 +1136,13 @@ onUnmounted(() => {
                     <X :size="9" />
                   </span>
                 </div>
+                <span
+                  v-if="currentStep.truncation"
+                  class="viz-token viz-token--ellipsis"
+                  :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                >
+                  … +{{ currentStep.truncation.omitted }}
+                </span>
                 <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
@@ -1068,13 +1169,13 @@ onUnmounted(() => {
               v-if="predicateVerdict === 'pass'"
               class="viz-verdict-badge viz-verdict-badge--pass"
             >
-              ✓ 通过
+              {{ activeVizKind === 'partition' ? '✓ 归入左轨' : '✓ 通过' }}
             </span>
             <span
               v-else-if="predicateVerdict === 'reject'"
               class="viz-verdict-badge viz-verdict-badge--reject"
             >
-              × 剔除
+              {{ activeVizKind === 'partition' ? '→ 归入右轨' : '× 剔除' }}
             </span>
           </div>
 
@@ -1083,9 +1184,79 @@ onUnmounted(() => {
             <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
-          <div class="viz-lane">
+          <!-- Dual-Output Split Row for partition or any dual-output step -->
+          <div
+            v-if="activeVizKind === 'partition' || currentStep.secondaryOutputItems !== undefined"
+            class="viz-dual-output-grid"
+          >
+            <div class="viz-dual-box viz-dual-box--primary">
+              <div class="viz-dual-head">
+                <span class="viz-dual-label">{{ currentStep.outputLabel || '满足 True' }}</span>
+                <span class="viz-dual-count">{{ currentStep.outputItems?.length ?? 0 }}</span>
+              </div>
+              <div
+                class="viz-list-shell viz-list-shell--compact viz-list-shell--dual-ok"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
+                <span class="viz-bracket">[</span>
+                <div
+                  class="viz-token-row"
+                  :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+                >
+                  <div
+                    v-for="(item, idx) in currentStep.outputItems ?? []"
+                    :key="item.id"
+                    class="viz-token viz-token--sm viz-token--output"
+                    :class="{
+                      'viz-token--wide': isLongTokenValue(item.value),
+                      'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
+                      'viz-token--produced': item.status === 'produced',
+                    }"
+                  >
+                    <span class="viz-token-val">{{ item.value }}</span>
+                  </div>
+                  <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
+                </div>
+                <span class="viz-bracket">]</span>
+              </div>
+            </div>
+
+            <div class="viz-dual-box viz-dual-box--secondary">
+              <div class="viz-dual-head">
+                <span class="viz-dual-label">{{ currentStep.secondaryOutputLabel || '不满足 False' }}</span>
+                <span class="viz-dual-count">{{ currentStep.secondaryOutputItems?.length ?? 0 }}</span>
+              </div>
+              <div
+                class="viz-list-shell viz-list-shell--compact viz-list-shell--dual-alt"
+                :class="{ 'is-dense': isDenseList(currentStep.secondaryOutputItems) }"
+              >
+                <span class="viz-bracket">[</span>
+                <div
+                  class="viz-token-row"
+                  :class="{ 'is-dense': isDenseList(currentStep.secondaryOutputItems) }"
+                >
+                  <div
+                    v-for="(item, idx) in currentStep.secondaryOutputItems ?? []"
+                    :key="item.id"
+                    class="viz-token viz-token--sm viz-token--secondary-out"
+                    :class="{
+                      'viz-token--wide': isLongTokenValue(item.value),
+                      'viz-token--fresh-output': isFreshSecondaryOutput(item, idx, currentStep.secondaryOutputItems ?? []),
+                      'viz-token--produced': item.status === 'produced',
+                    }"
+                  >
+                    <span class="viz-token-val">{{ item.value }}</span>
+                  </div>
+                  <span v-if="!(currentStep.secondaryOutputItems?.length)" class="viz-empty-list">∅</span>
+                </div>
+                <span class="viz-bracket">]</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="viz-lane">
             <div class="viz-lane-label">
-              <span>输出</span>
+              <span>{{ currentStep.outputLabel || '输出' }}</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1115,6 +1286,109 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- 2b. GROUP STAGE (Adjacent Equality Grouping) -->
+        <div v-else-if="activeVizKind === 'group'" class="viz-layout viz-layout--lanes">
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span class="viz-lane-label-icon">
+                <Layers :size="11" /> 输入序列
+              </span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
+            </div>
+            <div
+              class="viz-list-shell"
+              :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+            >
+              <span class="viz-bracket">[</span>
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
+              >
+                <div
+                  v-for="(item, idx) in currentStep.inputItems ?? []"
+                  :key="item.id"
+                  class="viz-token"
+                  :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
+                    'viz-token--active': isItemActive(item, idx, currentStep),
+                    'viz-token--accepted': !isItemActive(item, idx, currentStep) && item.status === 'accepted',
+                    'viz-token--accumulated': !isItemActive(item, idx, currentStep) && item.status === 'accumulated',
+                  }"
+                >
+                  <span class="viz-token-val">{{ item.value }}</span>
+                </div>
+                <span
+                  v-if="currentStep.truncation"
+                  class="viz-token viz-token--ellipsis"
+                  :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                >
+                  … +{{ currentStep.truncation.omitted }}
+                </span>
+                <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
+              </div>
+              <span class="viz-bracket">]</span>
+            </div>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
+          </div>
+
+          <div
+            class="viz-chamber viz-chamber--group"
+            :class="{
+              'viz-chamber--pass': predicateVerdict === 'pass',
+              'viz-chamber--reject': predicateVerdict === 'reject',
+            }"
+          >
+            <span class="viz-op-badge">{{ currentStep.operatorLabel || 'group (==)' }}</span>
+            <span v-if="currentStep.transformDetail" class="viz-transform-pill">
+              {{ currentStep.transformDetail }}
+            </span>
+            <span v-else class="viz-chamber-muted">{{ currentStep.title }}</span>
+          </div>
+
+          <div class="viz-flow-connector">
+            <span class="viz-flow-line" />
+            <ArrowDown :size="12" class="viz-flow-arrow" />
+          </div>
+
+          <div class="viz-lane">
+            <div class="viz-lane-label">
+              <span>{{ currentStep.outputLabel || '分组输出' }}</span>
+            </div>
+            <div
+              class="viz-list-shell viz-list-shell--output"
+              :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+            >
+              <span class="viz-bracket">[</span>
+              <div
+                class="viz-token-row"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
+                <div
+                  v-for="(item, idx) in currentStep.outputItems ?? []"
+                  :key="item.id"
+                  class="viz-token viz-token--output viz-token--cluster"
+                  :class="{
+                    'viz-token--wide': isLongTokenValue(item.value),
+                    'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
+                    'viz-token--produced': item.status === 'produced',
+                  }"
+                >
+                  <span class="viz-token-val">{{ item.value }}</span>
+                </div>
+                <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
+              </div>
+              <span class="viz-bracket">]</span>
+            </div>
+          </div>
+        </div>
+
         <!-- 3. ZIP / ZIPWITH / ZIP3 STAGE -->
         <div
           v-else-if="activeVizKind === 'zip' || activeVizKind === 'zipWith'"
@@ -1123,6 +1397,10 @@ onUnmounted(() => {
           <div class="viz-lane">
             <div class="viz-lane-label">
               <span>对齐</span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
             </div>
             <div
               class="viz-zip-grid"
@@ -1154,6 +1432,13 @@ onUnmounted(() => {
                   </div>
                 </template>
               </div>
+              <span
+                v-if="currentStep.truncation"
+                class="viz-token viz-token--ellipsis"
+                :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+              >
+                … +{{ currentStep.truncation.omitted }}
+              </span>
             </div>
           </div>
 
@@ -1219,6 +1504,10 @@ onUnmounted(() => {
               <span class="viz-lane-label-icon">
                 <Scissors :size="11" /> 输入
               </span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
             </div>
             <div
               class="viz-list-shell"
@@ -1255,6 +1544,13 @@ onUnmounted(() => {
                     aria-hidden="true"
                   />
                 </template>
+                <span
+                  v-if="currentStep.truncation"
+                  class="viz-token viz-token--ellipsis"
+                  :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                >
+                  … +{{ currentStep.truncation.omitted }}
+                </span>
                 <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
@@ -1285,9 +1581,79 @@ onUnmounted(() => {
             <ArrowDown :size="12" class="viz-flow-arrow" />
           </div>
 
-          <div class="viz-lane">
+          <!-- Dual-output for span / break / splitAt -->
+          <div
+            v-if="currentStep.secondaryOutputItems !== undefined"
+            class="viz-dual-output-grid"
+          >
+            <div class="viz-dual-box viz-dual-box--primary">
+              <div class="viz-dual-head">
+                <span class="viz-dual-label">{{ currentStep.outputLabel || '前缀 (fst)' }}</span>
+                <span class="viz-dual-count">{{ currentStep.outputItems?.length ?? 0 }}</span>
+              </div>
+              <div
+                class="viz-list-shell viz-list-shell--compact viz-list-shell--dual-ok"
+                :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+              >
+                <span class="viz-bracket">[</span>
+                <div
+                  class="viz-token-row"
+                  :class="{ 'is-dense': isDenseList(currentStep.outputItems) }"
+                >
+                  <div
+                    v-for="(item, idx) in currentStep.outputItems ?? []"
+                    :key="item.id"
+                    class="viz-token viz-token--sm viz-token--output"
+                    :class="{
+                      'viz-token--wide': isLongTokenValue(item.value),
+                      'viz-token--fresh-output': isFreshOutput(item, idx, currentStep.outputItems ?? []),
+                      'viz-token--produced': item.status === 'produced',
+                    }"
+                  >
+                    <span class="viz-token-val">{{ item.value }}</span>
+                  </div>
+                  <span v-if="!(currentStep.outputItems?.length)" class="viz-empty-list">∅</span>
+                </div>
+                <span class="viz-bracket">]</span>
+              </div>
+            </div>
+
+            <div class="viz-dual-box viz-dual-box--secondary">
+              <div class="viz-dual-head">
+                <span class="viz-dual-label">{{ currentStep.secondaryOutputLabel || '剩余 (snd)' }}</span>
+                <span class="viz-dual-count">{{ currentStep.secondaryOutputItems?.length ?? 0 }}</span>
+              </div>
+              <div
+                class="viz-list-shell viz-list-shell--compact viz-list-shell--dual-alt"
+                :class="{ 'is-dense': isDenseList(currentStep.secondaryOutputItems) }"
+              >
+                <span class="viz-bracket">[</span>
+                <div
+                  class="viz-token-row"
+                  :class="{ 'is-dense': isDenseList(currentStep.secondaryOutputItems) }"
+                >
+                  <div
+                    v-for="(item, idx) in currentStep.secondaryOutputItems ?? []"
+                    :key="item.id"
+                    class="viz-token viz-token--sm viz-token--secondary-out"
+                    :class="{
+                      'viz-token--wide': isLongTokenValue(item.value),
+                      'viz-token--fresh-output': isFreshSecondaryOutput(item, idx, currentStep.secondaryOutputItems ?? []),
+                      'viz-token--produced': item.status === 'produced',
+                    }"
+                  >
+                    <span class="viz-token-val">{{ item.value }}</span>
+                  </div>
+                  <span v-if="!(currentStep.secondaryOutputItems?.length)" class="viz-empty-list">∅</span>
+                </div>
+                <span class="viz-bracket">]</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="viz-lane">
             <div class="viz-lane-label">
-              <span>输出</span>
+              <span>{{ currentStep.outputLabel || '输出' }}</span>
             </div>
             <div
               class="viz-list-shell viz-list-shell--output"
@@ -1333,6 +1699,10 @@ onUnmounted(() => {
           <div v-if="currentStep.inputItems?.length" class="viz-lane">
             <div class="viz-lane-label">
               <span>输入</span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
             </div>
             <div
               class="viz-list-shell"
@@ -1356,6 +1726,13 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                 </div>
+                <span
+                  v-if="currentStep.truncation"
+                  class="viz-token viz-token--ellipsis"
+                  :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                >
+                  … +{{ currentStep.truncation.omitted }}
+                </span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1432,6 +1809,10 @@ onUnmounted(() => {
               <span class="viz-lane-label-icon">
                 <ArrowUpDown :size="11" /> 输入
               </span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
             </div>
             <div
               class="viz-list-shell"
@@ -1459,6 +1840,13 @@ onUnmounted(() => {
                     <X :size="9" />
                   </span>
                 </div>
+                <span
+                  v-if="currentStep.truncation"
+                  class="viz-token viz-token--ellipsis"
+                  :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                >
+                  … +{{ currentStep.truncation.omitted }}
+                </span>
                 <span v-if="!(currentStep.inputItems?.length)" class="viz-empty-list">∅</span>
               </div>
               <span class="viz-bracket">]</span>
@@ -1696,7 +2084,13 @@ onUnmounted(() => {
           </template>
           <template v-else>
             <div v-if="currentStep.inputItems?.length" class="viz-lane">
-              <div class="viz-lane-label"><span>输入</span></div>
+              <div class="viz-lane-label">
+                <span>输入</span>
+                <VisualizerTruncationBadge
+                  v-if="currentStep.truncation"
+                  :truncation="currentStep.truncation"
+                />
+              </div>
               <div
                 class="viz-list-shell viz-list-shell--compact"
                 :class="{ 'is-dense': isDenseList(currentStep.inputItems) }"
@@ -1717,6 +2111,13 @@ onUnmounted(() => {
                   >
                     <span class="viz-token-val">{{ item.value }}</span>
                   </div>
+                  <span
+                    v-if="currentStep.truncation"
+                    class="viz-token viz-token--sm viz-token--ellipsis"
+                    :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                  >
+                    … +{{ currentStep.truncation.omitted }}
+                  </span>
                 </div>
                 <span class="viz-bracket">]</span>
               </div>
@@ -1766,6 +2167,10 @@ onUnmounted(() => {
                 <Layers v-else :size="11" />
                 {{ activeVizKind === 'take-lazy' ? '惰性流' : '生成器' }}
               </span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
             </div>
             <div
               class="viz-list-shell"
@@ -1793,6 +2198,13 @@ onUnmounted(() => {
                   <span v-if="item.status === 'thunk'" class="viz-thunk-tag">Thunk</span>
                   <span v-else-if="item.note" class="viz-token-note">{{ item.note }}</span>
                 </div>
+                <span
+                  v-if="currentStep.truncation"
+                  class="viz-token viz-token--ellipsis"
+                  :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                >
+                  … +{{ currentStep.truncation.omitted }}
+                </span>
               </div>
               <span class="viz-bracket">]</span>
             </div>
@@ -1936,6 +2348,10 @@ onUnmounted(() => {
           <div v-if="currentStep.inputItems?.length" class="viz-lane">
             <div class="viz-lane-label">
               <span>输入</span>
+              <VisualizerTruncationBadge
+                v-if="currentStep.truncation"
+                :truncation="currentStep.truncation"
+              />
             </div>
             <div
               class="viz-list-shell viz-list-shell--compact"
@@ -1956,6 +2372,13 @@ onUnmounted(() => {
                 >
                   <span class="viz-token-val">{{ item.value }}</span>
                 </div>
+                <span
+                  v-if="currentStep.truncation"
+                  class="viz-token viz-token--sm viz-token--ellipsis"
+                  :title="`已省略其余 ${currentStep.truncation.omitted} 项，最终结果按完整列表求值`"
+                >
+                  … +{{ currentStep.truncation.omitted }}
+                </span>
               </div>
             </div>
           </div>
@@ -2132,6 +2555,12 @@ onUnmounted(() => {
   color: var(--ink-primary);
   font-family: var(--font-sans);
   overflow-x: hidden;
+  outline: none;
+}
+
+.ev-root:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-border);
+  border-radius: var(--radius-md);
 }
 
 /* ---------- Empty & Error States ---------- */
@@ -2411,6 +2840,19 @@ onUnmounted(() => {
   color: var(--semantic-ok);
 }
 
+.ev-stage-chip-trunc {
+  flex-shrink: 0;
+  padding: 0 0.22rem;
+  border-radius: 3px;
+  border: 1px solid var(--semantic-warn-border);
+  background: var(--semantic-warn-soft);
+  color: var(--semantic-warn);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 .ev-stage-chip-out {
   width: 100%;
   font-family: var(--font-mono);
@@ -2629,6 +3071,95 @@ onUnmounted(() => {
   border-color: var(--semantic-warn-border);
   background: var(--semantic-warn-soft);
   color: var(--semantic-warn);
+}
+
+.viz-token--ellipsis {
+  border-style: dashed;
+  border-color: var(--semantic-warn-border);
+  background: var(--semantic-warn-soft);
+  color: var(--semantic-warn);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: help;
+}
+
+.viz-token--cluster {
+  border-radius: 999px;
+  padding: 0.18rem 0.54rem;
+  border-color: var(--accent-border);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.03);
+}
+
+.viz-token--cluster.viz-token--produced {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.viz-token--secondary-out {
+  border-color: var(--semantic-warn-border);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.viz-token--secondary-out.viz-token--produced {
+  border-color: var(--semantic-warn);
+  background: var(--semantic-warn);
+  color: var(--accent-contrast);
+}
+
+/* ---------- Dual-Output Split Row (partition / span / break) ---------- */
+.viz-dual-output-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.42rem;
+  min-width: 0;
+}
+
+.viz-dual-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.viz-dual-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  font-size: 0.66rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.viz-dual-box--primary .viz-dual-label {
+  color: var(--semantic-ok);
+}
+
+.viz-dual-box--secondary .viz-dual-label {
+  color: var(--semantic-warn);
+}
+
+.viz-dual-count {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  padding: 0.02rem 0.3rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--ink-muted);
+}
+
+.viz-list-shell--dual-ok {
+  border-color: rgba(38, 106, 74, 0.38);
+  background: var(--semantic-ok-soft);
+}
+
+.viz-list-shell--dual-alt {
+  border-color: var(--semantic-warn-border);
+  background: var(--semantic-warn-soft);
 }
 
 .viz-token-mark {
